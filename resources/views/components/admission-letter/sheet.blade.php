@@ -15,10 +15,41 @@ $showQr = (bool) ($l['show_qr_code'] ?? true);
 @endphp
 
 {{-- Screen wrapper (not printed) --}}
-<div class="{{ $showActions ? 'min-h-screen py-8 px-4 bg-zinc-100 max-w-full overflow-x-auto' : 'p-0 bg-transparent' }} print:min-h-0 print:h-auto print:bg-white print:p-0 print:overflow-visible">
+<div class="{{ $showActions ? 'min-h-screen pb-10 print:pb-0' : 'p-0 bg-transparent' }} print:min-h-0 print:h-auto print:bg-white print:p-0 print:overflow-visible">
 
+    @if ($showActions)
+        <div class="print:hidden sticky top-0 z-30 mb-6 border-b border-zinc-200/80 dark:border-zinc-800/80 bg-white/90 dark:bg-zinc-950/90 backdrop-blur-md">
+            <div class="max-w-[794px] mx-auto px-4 py-3 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+                <a href="{{ $l['back_url'] }}"
+                    class="inline-flex items-center justify-center sm:justify-start px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 hover:border-accent transition-colors"
+                    wire:navigate>
+                    {{ $l['back_label'] }}
+                </a>
+                <button type="button"
+                    class="inline-flex items-center justify-center gap-2 px-5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-accent text-accent-foreground shadow-sm hover:opacity-90 transition-opacity cursor-pointer"
+                    onclick="(function (t) {
+                        var p = document.title;
+                        if (t !== null && t !== '') {
+                            document.title = t;
+                        }
+                        var r = function () {
+                            document.title = p;
+                            window.removeEventListener('afterprint', r);
+                        };
+                        window.addEventListener('afterprint', r);
+                        window.print();
+                        setTimeout(r, 2500);
+                    })({{ \Illuminate\Support\Js::from($printFilename) }});">
+                    <flux:icon.printer class="size-4" />
+                    {{ __('Print / Save PDF') }}
+                </button>
+            </div>
+        </div>
+    @endif
+
+    <div class="{{ $showActions ? 'px-3 sm:px-4 print:px-0' : '' }}">
     {{-- A4 sheet --}}
-    <div id="letter" class="a4-page mx-auto bg-white text-[#1a1a1a] shadow-xl print:shadow-none
+    <div id="letter" class="a4-page mx-auto bg-white text-[#1a1a1a] shadow-xl rounded-b-lg print:rounded-none print:shadow-none
                 font-serif text-[10.5pt] leading-snug">
 
         <div class="h-2 w-full" style="background: linear-gradient(to right, #1a3c6b, #2563eb, #1a3c6b);"></div>
@@ -201,8 +232,33 @@ $showQr = (bool) ($l['show_qr_code'] ?? true);
             @endif
         </div>
 
-        <div class="mx-4 sm:mx-8 mb-3 border border-zinc-200 rounded overflow-x-auto text-[9pt] print:mx-8 print:overflow-visible">
-            <table class="w-full min-w-[480px] sm:min-w-0 print:min-w-full">
+        <div class="mx-4 sm:mx-8 mb-3 border border-zinc-200 rounded overflow-hidden text-[9pt] print:mx-8 print:overflow-visible">
+            {{-- Mobile stacked details (avoids horizontal scroll on narrow screens) --}}
+            <dl class="sm:hidden print:hidden divide-y divide-zinc-200">
+                <div class="bg-[#f0f5ff] px-3 py-2">
+                    <dt class="text-[8pt] font-semibold uppercase tracking-wide text-zinc-500">{{ $l['details_name_label'] }}</dt>
+                    <dd class="font-bold text-[#1a3c6b] break-words">{{ $l['details_name_value'] }}</dd>
+                </div>
+                <div class="bg-white px-3 py-2">
+                    <dt class="text-[8pt] font-semibold uppercase tracking-wide text-zinc-500">{{ __('Application No.') }}</dt>
+                    <dd class="font-mono font-bold break-all">{{ $l['application_number'] ?? '—' }}</dd>
+                </div>
+                <div class="bg-[#f0f5ff] px-3 py-2">
+                    <dt class="text-[8pt] font-semibold uppercase tracking-wide text-zinc-500">{{ __('Email') }}</dt>
+                    <dd class="break-all">{{ $l['email'] ?? '—' }}</dd>
+                </div>
+                <div class="bg-white px-3 py-2">
+                    <dt class="text-[8pt] font-semibold uppercase tracking-wide text-zinc-500">{{ __('Phone') }}</dt>
+                    <dd>{{ $l['phone'] ?? '—' }}</dd>
+                </div>
+                <div class="bg-[#f0f5ff] px-3 py-2">
+                    <dt class="text-[8pt] font-semibold uppercase tracking-wide text-zinc-500">{{ __('Session') }}</dt>
+                    <dd>{{ $l['session_row_value'] }}</dd>
+                </div>
+            </dl>
+
+            {{-- Desktop & A4 Print Table --}}
+            <table class="hidden sm:table print:table w-full">
                 <tbody>
                     <tr class="bg-[#f0f5ff]">
                         <th class="px-3 py-1.5 text-left font-semibold text-zinc-600 w-32 sm:w-36 print:w-36">{{ $l['details_name_label'] }}
@@ -268,11 +324,12 @@ $showQr = (bool) ($l['show_qr_code'] ?? true);
 
         <div class="h-2 w-full" style="background: linear-gradient(to right, #1a3c6b, #2563eb, #1a3c6b);"></div>
     </div>
+    </div>
 
     @if ($showActions)
-        <div class="print:hidden w-full max-w-[794px] mx-auto mt-6 flex flex-col sm:flex-row gap-3 justify-center items-stretch sm:items-center px-2">
+        <div class="print:hidden w-full max-w-[794px] mx-auto mt-6 flex flex-col sm:flex-row gap-3 justify-center items-stretch sm:items-center px-3 sm:px-2">
             <button type="button"
-                class="px-6 py-2 bg-[#1a3c6b] text-white font-semibold rounded-lg shadow hover:bg-blue-800 transition-colors w-full sm:w-auto text-center"
+                class="inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-accent text-accent-foreground font-semibold rounded-lg shadow-sm hover:opacity-90 transition-opacity w-full sm:w-auto text-center cursor-pointer"
                 onclick="(function (t) {
                     var p = document.title;
                     if (t !== null && t !== '') {
@@ -286,10 +343,11 @@ $showQr = (bool) ($l['show_qr_code'] ?? true);
                     window.print();
                     setTimeout(r, 2500);
                 })({{ \Illuminate\Support\Js::from($printFilename) }});">
+                <flux:icon.printer class="size-4" />
                 {{ __('Print / Save PDF') }}
             </button>
             <a href="{{ $l['back_url'] }}"
-                class="px-6 py-2 bg-white text-zinc-700 border border-zinc-300 font-medium rounded-lg hover:bg-zinc-50 transition-colors w-full sm:w-auto text-center"
+                class="px-6 py-2.5 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 font-medium rounded-lg hover:border-accent transition-colors w-full sm:w-auto text-center"
                 wire:navigate>
                 {{ $l['back_label'] }}
             </a>

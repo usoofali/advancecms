@@ -135,34 +135,58 @@ new #[Layout('layouts.app')] #[Title('Manage Application Forms')] class extends 
     }
 }; ?>
 
-<div class="max-w-6xl space-y-8">
-    <div class="flex items-center justify-between">
+<div class="max-w-6xl space-y-6 sm:space-y-8">
+    @php
+        $publicApplyUrl = route('apply', $this->selectedInstitution ? ['institution' => $this->selectedInstitution] : []);
+    @endphp
+
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
             <flux:heading size="xl">{{ __('Application Forms') }}</flux:heading>
-            <flux:subheading>{{ __('Manage available admission forms for your institution.') }}</flux:subheading>
+            <flux:subheading>{{ __('Manage available admission forms and control the public /apply portal.') }}</flux:subheading>
         </div>
-        <flux:button variant="primary" icon="plus" href="{{ route('cms.admissions.forms.create') }}" wire:navigate>
-            {{ __('Create New Form') }}
-        </flux:button>
+
+        <div class="flex flex-wrap items-center gap-2 sm:gap-2.5">
+            <div x-data="{ copied: false }">
+                <flux:button
+                    type="button"
+                    variant="ghost"
+                    icon="clipboard-document"
+                    size="sm"
+                    x-on:click="navigator.clipboard?.writeText('{{ $publicApplyUrl }}'); copied = true; setTimeout(() => copied = false, 2000)"
+                >
+                    <span x-text="copied ? '{{ __('Copied Link') }}' : '{{ __('Copy /apply Link') }}'"></span>
+                </flux:button>
+            </div>
+
+            <flux:button variant="outline" icon="arrow-top-right-on-square" size="sm" href="{{ $publicApplyUrl }}" target="_blank">
+                {{ __('Preview /apply') }}
+            </flux:button>
+
+            <flux:button variant="primary" icon="plus" href="{{ route('cms.admissions.forms.create') }}" wire:navigate class="w-full sm:w-auto justify-center">
+                {{ __('Create New Form') }}
+            </flux:button>
+        </div>
     </div>
 
     @can('admission_status.update')
     @if($this->selectedInstitution)
-    <div class="p-6 bg-blue-50/50 dark:bg-blue-900/10 rounded-2xl border border-blue-100 dark:border-blue-900/30 space-y-4">
+    <div class="p-4 sm:p-6 bg-accent/5 dark:bg-accent/10 rounded-2xl border border-accent/25 space-y-4">
         <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
-                <flux:heading size="lg" class="text-blue-900 dark:text-blue-100">{{ __('Admission Control') }}</flux:heading>
-                <flux:subheading class="text-blue-700/70 dark:text-blue-300/50">{{ __('Set the global admission window and status for ') }} <strong>{{ Institution::find($this->selectedInstitution)?->name }}</strong>.</flux:subheading>
+                <flux:heading size="lg" class="text-accent-content">{{ __('Admission Control') }}</flux:heading>
+                <flux:subheading class="text-zinc-600 dark:text-zinc-300">{{ __('Set the global admission window and status for ') }} <strong>{{ Institution::find($this->selectedInstitution)?->name }}</strong>.</flux:subheading>
             </div>
-            <div class="flex items-center gap-3">
+            <div class="flex flex-wrap items-center gap-3">
                 <flux:switch wire:model="is_admission_open" :label="__('Admission Open')" />
                 <flux:button variant="primary" size="sm" icon="check" wire:click="saveAdmissionSettings" wire:loading.attr="disabled">
-                    {{ __('Save Settings') }}
+                    <span wire:loading.remove wire:target="saveAdmissionSettings">{{ __('Save Settings') }}</span>
+                    <span wire:loading wire:target="saveAdmissionSettings">{{ __('Saving...') }}</span>
                 </flux:button>
             </div>
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 pt-2">
             <flux:input wire:model="admission_start_date" type="datetime-local" :label="__('Opening Date & Time')" 
                 icon="calendar-days" description="{{ __('Applications will only be accepted from this date.') }}" />
             
@@ -170,7 +194,7 @@ new #[Layout('layouts.app')] #[Title('Manage Application Forms')] class extends 
                 icon="clock" description="{{ __('Applicants and payments will be locked after this deadline.') }}" />
         </div>
 
-        <div class="flex items-center gap-2 pt-2">
+        <div class="flex flex-wrap items-center gap-2 pt-2">
             @php
                 $inst = Institution::find($this->selectedInstitution);
                 $statusReason = $inst?->getAdmissionStatusReason();
@@ -179,7 +203,7 @@ new #[Layout('layouts.app')] #[Title('Manage Application Forms')] class extends 
             <flux:badge color="{{ $isActive ? 'success' : 'danger' }}" variant="solid" size="sm" class="px-2">
                 {{ $isActive ? __('Currently OPEN') : __('Currently CLOSED') }}
             </flux:badge>
-            <flux:text size="sm" class="italic text-zinc-500">
+            <flux:text size="sm" class="italic text-zinc-600 dark:text-zinc-400">
                 @if($isActive)
                     {{ __('Applicants can apply and make payments.') }}
                 @else
@@ -203,7 +227,7 @@ new #[Layout('layouts.app')] #[Title('Manage Application Forms')] class extends 
     @endif
     @endcan
 
-    <div class="flex flex-wrap gap-4 items-end">
+    <div class="grid grid-cols-1 sm:grid-cols-2 md:flex md:flex-wrap gap-4 items-end">
         @if(Auth::user()->hasRole('Super Admin'))
         <flux:field class="w-full md:w-64">
             <flux:label>{{ __('Filter by Institution') }}</flux:label>
@@ -229,19 +253,19 @@ new #[Layout('layouts.app')] #[Title('Manage Application Forms')] class extends 
         @endif
     </div>
 
-    <flux:card>
+    <flux:card class="overflow-hidden">
         <div class="relative overflow-x-auto">
             <flux:table :paginate="$forms">
                 <flux:table.columns>
                     <flux:table.column>{{ __('Form Name') }}</flux:table.column>
                     @if(Auth::user()->hasRole('Super Admin'))
-                        <flux:table.column>{{ __('Inst.') }}</flux:table.column>
+                        <flux:table.column class="hidden md:table-cell">{{ __('Inst.') }}</flux:table.column>
                     @endif
-                    <flux:table.column>{{ __('Program') }}</flux:table.column>
-                    <flux:table.column>{{ __('Category') }}</flux:table.column>
-                    <flux:table.column>{{ __('Academic Session') }}</flux:table.column>
-                    <flux:table.column>{{ __('Linked Invoice') }}</flux:table.column>
-                    <flux:table.column>{{ __('Amount') }}</flux:table.column>
+                    <flux:table.column class="hidden md:table-cell">{{ __('Program') }}</flux:table.column>
+                    <flux:table.column class="hidden md:table-cell">{{ __('Category') }}</flux:table.column>
+                    <flux:table.column class="hidden lg:table-cell">{{ __('Academic Session') }}</flux:table.column>
+                    <flux:table.column class="hidden lg:table-cell">{{ __('Linked Invoice') }}</flux:table.column>
+                    <flux:table.column class="hidden sm:table-cell">{{ __('Amount') }}</flux:table.column>
                     <flux:table.column>{{ __('Status') }}</flux:table.column>
                     <flux:table.column class="text-right">{{ __('Actions') }}</flux:table.column>
                 </flux:table.columns>
@@ -249,26 +273,41 @@ new #[Layout('layouts.app')] #[Title('Manage Application Forms')] class extends 
                     @forelse ($forms as $form)
                         <flux:table.row :key="$form->id">
                             <flux:table.cell>
-                                <div class="flex flex-col">
-                                    <span class="font-medium text-zinc-900 dark:text-zinc-100">{{ $form->name }}</span>
-                                    <span class="text-xs text-zinc-500 md:hidden">{{ $form->program?->name ?? __('All Programs') }}</span>
+                                <div class="flex flex-col gap-0.5 min-w-0">
+                                    <span class="font-medium text-zinc-900 dark:text-zinc-100 break-words">{{ $form->name }}</span>
+                                    <div class="flex flex-wrap items-center gap-1.5 text-xs text-zinc-500 md:hidden">
+                                        @if(Auth::user()->hasRole('Super Admin') && $form->institution?->acronym)
+                                            <span class="font-semibold text-accent-content">{{ $form->institution->acronym }}</span>
+                                            <span>·</span>
+                                        @endif
+                                        <span>{{ $form->program?->name ?? __('All Programs') }}</span>
+                                        <span>·</span>
+                                        <span>{{ $form->category === 'fresh' ? __('Fresh') : __('Retrainee') }}</span>
+                                        <span>·</span>
+                                        <span class="font-semibold text-zinc-800 dark:text-zinc-200 sm:hidden">₦{{ number_format($form->amount, 2) }}</span>
+                                    </div>
+                                    @if($form->invoice)
+                                        <span class="text-[11px] text-zinc-500 lg:hidden">
+                                            {{ __('Reg:') }} {{ $form->invoice->title }} (₦{{ number_format($form->invoice->total_amount, 2) }})
+                                        </span>
+                                    @endif
                                 </div>
                             </flux:table.cell>
                             @if(Auth::user()->hasRole('Super Admin'))
-                                <flux:table.cell>{{ $form->institution?->acronym }}</flux:table.cell>
+                                <flux:table.cell class="hidden md:table-cell">{{ $form->institution?->acronym }}</flux:table.cell>
                             @endif
-                            <flux:table.cell>
+                            <flux:table.cell class="hidden md:table-cell">
                                 <flux:badge color="zinc" size="sm" variant="outline">
                                     {{ $form->program?->name ?? __('All Programs') }}
                                 </flux:badge>
                             </flux:table.cell>
-                            <flux:table.cell>
+                            <flux:table.cell class="hidden md:table-cell">
                                 <flux:badge size="sm" color="{{ $form->category === 'fresh' ? 'blue' : 'orange' }}" variant="solid">
                                     {{ $form->category === 'fresh' ? __('Fresh') : __('Retrainee') }}
                                 </flux:badge>
                             </flux:table.cell>
-                            <flux:table.cell class="text-zinc-500">{{ $form->academicSession->name }}</flux:table.cell>
-                            <flux:table.cell>
+                            <flux:table.cell class="hidden lg:table-cell text-zinc-500">{{ $form->academicSession->name }}</flux:table.cell>
+                            <flux:table.cell class="hidden lg:table-cell">
                                 @if ($form->invoice)
                                     <div class="flex flex-col">
                                         <span class="font-medium text-zinc-900 dark:text-zinc-100">{{ $form->invoice->title }}</span>
@@ -278,7 +317,7 @@ new #[Layout('layouts.app')] #[Title('Manage Application Forms')] class extends 
                                     <flux:badge color="danger" size="sm" variant="outline">{{ __('Not linked') }}</flux:badge>
                                 @endif
                             </flux:table.cell>
-                            <flux:table.cell class="text-zinc-900 dark:text-zinc-100 font-medium">₦{{ number_format($form->amount, 2) }}</flux:table.cell>
+                            <flux:table.cell class="hidden sm:table-cell text-zinc-900 dark:text-zinc-100 font-medium whitespace-nowrap">₦{{ number_format($form->amount, 2) }}</flux:table.cell>
                             <flux:table.cell>
                                 <flux:button variant="ghost" size="sm" wire:click="toggleStatus({{ $form->id }})">
                                     <flux:badge color="{{ $form->is_active ? 'success' : 'zinc' }}" class="cursor-pointer">
@@ -293,6 +332,9 @@ new #[Layout('layouts.app')] #[Title('Manage Application Forms')] class extends 
                                         <flux:menu.item icon="pencil-square" href="{{ route('cms.admissions.forms.edit', $form) }}" wire:navigate>
                                             {{ __('Edit') }}
                                         </flux:menu.item>
+                                        <flux:menu.item icon="arrow-top-right-on-square" href="{{ route('apply', ['institution' => $form->institution_id]) }}" target="_blank">
+                                            {{ __('View on /apply') }}
+                                        </flux:menu.item>
                                         <flux:menu.separator />
                                         <flux:menu.item icon="trash" variant="danger" x-on:click="$flux.modal('delete-form-{{ $form->id }}').show()">
                                             {{ __('Delete') }}
@@ -300,17 +342,17 @@ new #[Layout('layouts.app')] #[Title('Manage Application Forms')] class extends 
                                     </flux:menu>
                                 </flux:dropdown>
 
-                                <flux:modal name="delete-form-{{ $form->id }}" class="md:w-[400px] text-left">
+                                <flux:modal name="delete-form-{{ $form->id }}" class="w-[calc(100vw-2rem)] sm:w-[400px] text-left">
                                     <div class="space-y-6">
                                         <div>
                                             <flux:heading size="lg">{{ __('Delete Application Form?') }}</flux:heading>
                                             <flux:subheading>{{ __('This action cannot be undone. Are you sure you want to delete ') }} <strong>{{ $form->name }}</strong>?</flux:subheading>
                                         </div>
-                                        <div class="flex justify-end gap-2">
+                                        <div class="flex flex-col-reverse sm:flex-row justify-end gap-2">
                                             <flux:modal.close>
-                                                <flux:button variant="ghost">{{ __('Cancel') }}</flux:button>
+                                                <flux:button variant="ghost" class="w-full sm:w-auto">{{ __('Cancel') }}</flux:button>
                                             </flux:modal.close>
-                                            <flux:button variant="danger" wire:click="delete({{ $form->id }})" wire:loading.attr="disabled">
+                                            <flux:button variant="danger" wire:click="delete({{ $form->id }})" wire:loading.attr="disabled" class="w-full sm:w-auto">
                                                 {{ __('Delete Form') }}
                                             </flux:button>
                                         </div>

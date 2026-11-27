@@ -4,7 +4,9 @@
     @include('partials.head')
 </head>
 <body class="min-h-screen theme-textured-bg font-sans antialiased text-zinc-900 dark:text-zinc-100">
-    {{ $slot }}
+    <div class="relative z-10 min-h-screen print:min-h-0 print:static">
+        {{ $slot }}
+    </div>
 
     {{-- @include('components.partials.flash-alerts') --}}
     @include('components.partials.livewire-notify-alerts')

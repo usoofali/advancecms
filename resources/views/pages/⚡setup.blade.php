@@ -176,52 +176,73 @@ new #[Title('System Setup')] #[Layout('layouts.auth')] class extends Component {
 <div class="flex flex-col gap-6">
     <x-auth-header :title="__('System Setup')" :description="__('Initialize your environment, database, and admin account.')" />
 
+    {{-- Compact 3-Step Readiness Strip --}}
+    <div class="grid grid-cols-3 gap-2 text-center">
+        <div class="p-2 rounded-xl border {{ $db_connected && $storage_linked ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400' : 'bg-accent/10 border-accent/25 text-accent-content' }}">
+            <span class="block text-[10px] font-bold uppercase tracking-wider">1 · {{ __('Env') }}</span>
+            <span class="text-xs font-semibold">{{ $db_connected ? __('Ready') : __('Check') }}</span>
+        </div>
+        <div class="p-2 rounded-xl border {{ $step === 'admin' ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400' : 'bg-zinc-800/60 border-zinc-700/70 text-zinc-300' }}">
+            <span class="block text-[10px] font-bold uppercase tracking-wider">2 · {{ __('Database') }}</span>
+            <span class="text-xs font-semibold">{{ $step === 'admin' ? __('Migrated') : __('Setup') }}</span>
+        </div>
+        <div class="p-2 rounded-xl border bg-zinc-800/60 border-zinc-700/70 text-zinc-300">
+            <span class="block text-[10px] font-bold uppercase tracking-wider">3 · {{ __('Admin') }}</span>
+            <span class="text-xs font-semibold">{{ __('Account') }}</span>
+        </div>
+    </div>
+
     <!-- Step 1: Environment -->
     <div class="flex flex-col gap-4">
-        <div class="flex items-center gap-3">
-            <div
-                class="flex items-center justify-center size-6 rounded-md bg-stone-100 dark:bg-stone-800 text-xs font-semibold text-stone-600 dark:text-stone-300">
-                1</div>
-            <flux:heading size="sm">{{ __('Environment Audit') }}</flux:heading>
+        <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+                <div class="flex items-center justify-center size-6 rounded-lg bg-accent/15 border border-accent/25 text-xs font-bold text-accent-content shrink-0">
+                    1
+                </div>
+                <flux:heading size="sm">{{ __('Environment Audit') }}</flux:heading>
+            </div>
+            <flux:button wire:click="refreshStats" size="xs" variant="ghost" icon="arrow-path" wire:loading.attr="disabled">
+                {{ __('Recheck') }}
+            </flux:button>
         </div>
 
-        <div class="flex flex-col gap-3">
-            <div class="flex items-center justify-between text-sm">
-                <span class="text-stone-500">{{ __('PHP Version') }}</span>
+        <div class="flex flex-col gap-3 rounded-xl bg-zinc-50 dark:bg-zinc-950/50 border border-zinc-200/70 dark:border-zinc-800 p-3.5">
+            <div class="flex items-center justify-between gap-2 text-sm">
+                <span class="text-zinc-500 dark:text-zinc-400">{{ __('PHP Version') }}</span>
                 <flux:badge size="sm" color="zinc">{{ $php_version }}</flux:badge>
             </div>
 
-            <div class="flex items-center justify-between text-sm">
-                <span class="text-stone-500">{{ __('Database Connection') }}</span>
+            <div class="flex items-center justify-between gap-2 text-sm">
+                <span class="text-zinc-500 dark:text-zinc-400">{{ __('Database Connection') }}</span>
                 <flux:badge size="sm" :color="$db_connected ? 'green' : 'red'">
                     {{ $db_connected ? __('Connected') : __('Failed') }}
                 </flux:badge>
             </div>
 
-            <div class="flex items-center justify-between text-sm">
-                <span class="text-stone-500">{{ __('Storage Link') }}</span>
+            <div class="flex items-center justify-between gap-2 text-sm">
+                <span class="text-zinc-500 dark:text-zinc-400">{{ __('Storage Link') }}</span>
                 <div class="flex items-center gap-2">
                     <flux:badge size="sm" :color="$storage_linked ? 'green' : 'amber'">
                         {{ $storage_linked ? __('Linked') : __('Missing') }}
                     </flux:badge>
                     @if(!$storage_linked)
-                        <flux:button wire:click="createStorageLink" size="xs" variant="ghost" icon="link" />
+                        <flux:button wire:click="createStorageLink" size="xs" variant="ghost" icon="link" wire:loading.attr="disabled" aria-label="{{ __('Create storage link') }}" />
                     @endif
                 </div>
             </div>
 
-            <div class="flex flex-col gap-2 mt-2">
+            <div class="flex flex-col gap-2 pt-2 border-t border-zinc-200/70 dark:border-zinc-800">
                 @foreach($target_folders as $folder)
-                    <div class="flex items-center justify-between text-xs font-mono">
-                        <span class="text-stone-500">{{ $folder }}</span>
-                        <div class="flex items-center gap-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                        <span class="text-zinc-500 dark:text-zinc-400 break-all">{{ $folder }}</span>
+                        <div class="flex items-center gap-2 shrink-0">
                             <span
-                                class="{{ in_array($folder_perms[$folder], ['0775', '0755']) ? 'text-green-600 dark:text-green-400' : 'text-red-500' }}">
+                                class="{{ in_array($folder_perms[$folder], ['0775', '0755']) ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500' }}">
                                 {{ $folder_perms[$folder] }}
                             </span>
                             @if(!in_array($folder_perms[$folder], ['0775', '0755', 'missing']))
                                 <flux:button wire:click="fixPermission('{{ $folder }}')" size="xs" variant="ghost" icon="wrench"
-                                    class="h-6 w-6" />
+                                    class="h-6 w-6" aria-label="{{ __('Fix folder permissions') }}" />
                             @endif
                         </div>
                     </div>
@@ -234,24 +255,29 @@ new #[Title('System Setup')] #[Layout('layouts.auth')] class extends Component {
 
     <!-- Step 2: Database -->
     <div class="flex flex-col gap-4">
-        <div class="flex items-center gap-3">
-            <div
-                class="flex items-center justify-center size-6 rounded-md bg-stone-100 dark:bg-stone-800 text-xs font-semibold text-stone-600 dark:text-stone-300">
-                2</div>
+        <div class="flex items-center gap-2.5">
+            <div class="flex items-center justify-center size-6 rounded-lg bg-accent/15 border border-accent/25 text-xs font-bold text-accent-content shrink-0">
+                2
+            </div>
             <flux:heading size="sm">{{ __('Database Initialization') }}</flux:heading>
         </div>
 
-        <div class="flex flex-col gap-4">
-            <span class="text-xs text-stone-500 dark:text-stone-400">
+        <div class="flex flex-col gap-3">
+            <span class="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
                 {{ __('This action will create all necessary tables and insert default roles. Ensure your database is empty to avoid conflicts.') }}
             </span>
-            <flux:button wire:click="initializeDatabase" variant="primary" class="w-full" :disabled="!$db_connected"
-                icon="play">
-                {{ __('Initialize Database') }}
+            <flux:button wire:click="initializeDatabase" variant="primary" class="w-full" :disabled="!$db_connected" wire:loading.attr="disabled">
+                <span wire:loading.remove wire:target="initializeDatabase" class="inline-flex items-center justify-center gap-2">
+                    <flux:icon.play class="size-4" />
+                    {{ __('Initialize Database') }}
+                </span>
+                <span wire:loading wire:target="initializeDatabase" class="inline-flex items-center justify-center gap-2">
+                    <flux:icon.arrow-path class="size-4 animate-spin" />
+                    {{ __('Migrating & Seeding...') }}
+                </span>
             </flux:button>
             @if($last_output)
-                <pre
-                    class="p-3 bg-stone-950 text-emerald-400 rounded-lg text-xs overflow-auto max-h-40 whitespace-pre-wrap">{{ $last_output }}</pre>
+                <pre class="p-3 bg-zinc-950 border border-zinc-800 text-emerald-400 rounded-xl text-xs overflow-x-auto max-h-40 whitespace-pre-wrap break-words">{{ $last_output }}</pre>
             @endif
         </div>
     </div>
@@ -260,10 +286,10 @@ new #[Title('System Setup')] #[Layout('layouts.auth')] class extends Component {
 
     <!-- Step 3: Admin -->
     <div class="flex flex-col gap-4">
-        <div class="flex items-center gap-3">
-            <div
-                class="flex items-center justify-center size-6 rounded-md bg-stone-100 dark:bg-stone-800 text-xs font-semibold text-stone-600 dark:text-stone-300">
-                3</div>
+        <div class="flex items-center gap-2.5">
+            <div class="flex items-center justify-center size-6 rounded-lg bg-accent/15 border border-accent/25 text-xs font-bold text-accent-content shrink-0">
+                3
+            </div>
             <flux:heading size="sm">{{ __('Super Admin') }}</flux:heading>
         </div>
 
@@ -276,8 +302,15 @@ new #[Title('System Setup')] #[Layout('layouts.auth')] class extends Component {
                 required viewable />
 
             <div class="pt-2">
-                <flux:button type="submit" variant="primary" class="w-full" icon="check-badge">
-                    {{ __('Complete Setup') }}
+                <flux:button type="submit" variant="primary" class="w-full" wire:loading.attr="disabled">
+                    <span wire:loading.remove wire:target="createAdmin" class="inline-flex items-center justify-center gap-2">
+                        <flux:icon.check-badge class="size-4" />
+                        {{ __('Complete Setup') }}
+                    </span>
+                    <span wire:loading wire:target="createAdmin" class="inline-flex items-center justify-center gap-2">
+                        <flux:icon.arrow-path class="size-4 animate-spin" />
+                        {{ __('Creating Super Admin...') }}
+                    </span>
                 </flux:button>
             </div>
         </form>

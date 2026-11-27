@@ -10,8 +10,11 @@ use App\Notifications\ApplicationSubmittedNotification;
 use App\Services\PaystackService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Livewire\Attributes\Title;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 
+#[Title('Admissions Application')]
 class Apply extends Component
 {
     public $institution_id;
@@ -19,6 +22,15 @@ class Apply extends Component
     public $application_form_id;
 
     public $program_id;
+
+    public string $selectedFormName = '';
+
+    public bool $isProgramLocked = false;
+
+    public ?float $selectedFormAmount = null;
+
+    #[Url(as: 'institution')]
+    public ?int $filterInstitution = null;
 
     public $full_name;
 
@@ -50,11 +62,20 @@ class Apply extends Component
         $this->resetValidation();
     }
 
+    public function setInstitutionFilter(?int $institutionId): void
+    {
+        $this->filterInstitution = $institutionId;
+    }
+
     public function selectForm(int $formId)
     {
-        $form = ApplicationForm::findOrFail($formId);
+        $form = ApplicationForm::with('program')->findOrFail($formId);
         $this->institution_id = $form->institution_id;
         $this->application_form_id = $formId;
+        $this->selectedFormName = $form->name;
+        $this->selectedFormAmount = (float) $form->amount;
+        $this->isProgramLocked = (bool) $form->program_id;
+        $this->program_id = $form->program_id ?: '';
         $this->resetValidation();
         $this->js('$flux.modal("purchase-form").show();');
     }
@@ -164,15 +185,31 @@ class Apply extends Component
 
     public function render()
     {
+        $activeForms = ApplicationForm::with(['academicSession', 'institution', 'program', 'invoice.items'])
+            ->where('is_active', true)
+            ->get()
+            ->filter(fn ($form) => $form->institution?->isAdmissionActive());
+
+        $formInstitutions = $activeForms
+            ->pluck('institution')
+            ->filter()
+            ->unique('id')
+            ->values();
+
+        $filteredForms = $this->filterInstitution
+            ? $activeForms->where('institution_id', $this->filterInstitution)
+            : $activeForms;
+
         return view('livewire.pages.admissions.apply', [
             'institutions' => Institution::all(),
-            'forms' => ApplicationForm::with(['academicSession', 'institution', 'invoice.items'])
-                ->where('is_active', true)
-                ->get()
-                ->filter(fn ($form) => $form->institution?->isAdmissionActive()),
+            'formInstitutions' => $formInstitutions,
+            'forms' => $filteredForms,
             'programs' => $this->institution_id
-                ? Program::where('institution_id', $this->institution_id)->get()
+                ? Program::where('institution_id', $this->institution_id)->orderBy('name')->get()
                 : [],
+            'selectedProgram' => $this->isProgramLocked && $this->program_id
+                ? Program::find($this->program_id)
+                : null,
         ])->layout('layouts.guest');
     }
 }

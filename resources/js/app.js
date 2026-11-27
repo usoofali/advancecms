@@ -44,6 +44,37 @@ window.initPercentSliders = function() {
     });
 };
 
+const getLoginRedirectUrl = (content) => {
+    if (typeof content === 'string' && content.trim().startsWith('{')) {
+        try {
+            const parsed = JSON.parse(content);
+            if (parsed?.redirect) {
+                return parsed.redirect;
+            }
+        } catch {
+            // Fall back to meta login URL when response body is not JSON
+        }
+    }
+
+    return document.querySelector('meta[name="login-url"]')?.getAttribute('content') || '/login';
+};
+
+document.addEventListener('livewire:init', () => {
+    if (window.__livewire419HandlerRegistered) {
+        return;
+    }
+    window.__livewire419HandlerRegistered = true;
+
+    window.Livewire.hook('request', ({ fail }) => {
+        fail(({ status, content, preventDefault }) => {
+            if (status === 419) {
+                preventDefault();
+                window.location.assign(getLoginRedirectUrl(content));
+            }
+        });
+    });
+});
+
 document.addEventListener('livewire:navigated', () => {
     window.initCbtApp();
     window.initIdCardPrintApp();

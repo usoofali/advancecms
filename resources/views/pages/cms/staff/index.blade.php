@@ -182,7 +182,9 @@ new #[Layout('layouts.app')] #[Title('Staff Management')] class extends Componen
         </flux:select>
     </div>
 
-    <flux:table :paginate="$staffMembers">
+    <flux:card>
+        <div class="relative overflow-x-auto">
+            <flux:table :paginate="$staffMembers">
         <flux:table.columns>
             <flux:table.column>{{ __('Name') }}</flux:table.column>
             <flux:table.column>{{ __('Staff ID') }}</flux:table.column>
@@ -258,6 +260,8 @@ new #[Layout('layouts.app')] #[Title('Staff Management')] class extends Componen
             @endforelse
         </flux:table.rows>
     </flux:table>
+        </div>
+    </flux:card>
 
     {{-- Import Modal --}}
     <flux:modal name="import-staff" variant="filled" class="min-w-[28rem]">

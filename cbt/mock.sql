@@ -18,7 +18,7 @@ SET time_zone = "+00:00";
 /*!40101 SET NAMES utf8mb4 */;
 
 --
--- Database: `mock`
+-- Database: `cbt`
 --
 
 -- --------------------------------------------------------
@@ -133,7 +133,7 @@ CREATE TABLE `exam_setting` (
 --
 
 INSERT INTO `exam_setting` (`id`, `system_name`, `logo`, `exam_time_allowed`, `addtime`) VALUES
-(1, 'NATIONAL MOCK EXAM', 'asset/logo.jgp', 80, 'UPDATE `exam_session` SET `stop_at`= DATE_ADD(stop_at, INTERVAL 25 MINUTE) WHERE submit_status = 0');
+(1, 'NATIONAL CBT EXAM', 'asset/logo.jgp', 80, 'UPDATE `exam_session` SET `stop_at`= DATE_ADD(stop_at, INTERVAL 25 MINUTE) WHERE submit_status = 0');
 
 -- --------------------------------------------------------
 

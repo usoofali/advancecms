@@ -152,25 +152,20 @@ if (isset($_GET['error'])) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" type="image/png" href="asset/logo.jpg">
-    <title>Semester Examination - Login</title>
-    <!-- Modern Typography: Outfit from Google Fonts -->
+    <title>Semester Examination - Student Login</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="bootstrap/css/bootstrap.min.css">
     <script src="jquery/jquery-3.2.1.min.js"></script>
     <script src="swal/sweetalert2.all.min.js"></script>
     <style>
         :root {
-            --primary-color: #4CAF50;
-            --primary-hover: #45a049;
-            --bg-overlay: rgba(0, 0, 0, 0.4);
-            --glass-bg: rgba(255, 255, 255, 0.85);
-            --glass-border: rgba(255, 255, 255, 0.3);
-            --text-main: #2d3436;
-            --text-muted: #636e72;
-            --error-bg: #ffeaa7;
-            --error-text: #d63031;
+            --primary-color: #16a34a;
+            --primary-hover: #15803d;
+            --surface-glass: rgba(255, 255, 255, 0.94);
+            --text-main: #0f172a;
+            --text-muted: #64748b;
         }
 
         * {
@@ -180,7 +175,7 @@ if (isset($_GET['error'])) {
         }
 
         body {
-            background-image: linear-gradient(var(--bg-overlay), var(--bg-overlay)), url('asset/background.jpg');
+            background-image: linear-gradient(135deg, rgba(15, 23, 42, 0.68), rgba(15, 23, 42, 0.58)), url('asset/background.jpg');
             background-size: cover;
             background-position: center;
             background-attachment: fixed;
@@ -192,46 +187,24 @@ if (isset($_GET['error'])) {
             padding: 20px;
         }
 
-        .login-card {
+        .login-shell {
             width: 100%;
-            max-width: 900px;
-            background: var(--glass-bg);
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
-            border: 1px solid var(--glass-border);
-            border-radius: 28px;
-            padding: 0;
+            max-width: 920px;
+            background: var(--surface-glass);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            border: 1px solid rgba(255, 255, 255, 0.38);
+            border-radius: 26px;
             display: flex;
             overflow: hidden;
-            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
-            animation: fadeIn 0.6s ease-out;
+            box-shadow: 0 24px 60px rgba(2, 6, 23, 0.42);
+            animation: fadeUp 0.45s ease-out;
         }
 
-        .brand-section {
-            background: rgba(255, 255, 255, 0.5);
-            padding: 40px;
-            flex: 1;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            text-align: center;
-            border-right: 1px solid rgba(0, 0, 0, 0.05);
-        }
-
-        .form-section {
-            padding: 40px;
-            flex: 1.2;
-            text-align: left;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-        }
-
-        @keyframes fadeIn {
+        @keyframes fadeUp {
             from {
                 opacity: 0;
-                transform: translateY(20px);
+                transform: translateY(16px);
             }
 
             to {
@@ -240,153 +213,250 @@ if (isset($_GET['error'])) {
             }
         }
 
+        .brand-section {
+            flex: 0.95;
+            background: linear-gradient(160deg, #0f172a 0%, #1e293b 65%, #14532d 100%);
+            color: #ffffff;
+            padding: 40px 34px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            text-align: left;
+        }
+
         .logo-container {
-            margin-bottom: 20px;
+            margin-bottom: 22px;
         }
 
         .logo-container img {
-            width: 80px;
-            height: 80px;
+            width: 84px;
+            height: auto;
+            max-height: 84px;
             object-fit: contain;
+            display: block;
+            border: none;
+            border-radius: 0;
+            box-shadow: none;
+            background: transparent;
+        }
+
+        .brand-section h1 {
+            font-size: 1.7rem;
+            font-weight: 800;
+            letter-spacing: -0.02em;
+            margin-bottom: 10px;
+            color: #ffffff;
+        }
+
+        .brand-section .subtitle {
+            font-size: 0.92rem;
+            color: #cbd5e1;
+            line-height: 1.55;
+            margin-bottom: 0;
+        }
+
+        .brand-checklist {
+            list-style: none;
+            padding: 0;
+            margin: 24px 0 0 0;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            font-size: 0.86rem;
+            color: #e2e8f0;
+        }
+
+        .brand-checklist li {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .check-dot {
+            width: 8px;
+            height: 8px;
             border-radius: 50%;
-            border: 4px solid white;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+            background: #22c55e;
+            flex-shrink: 0;
         }
 
-        h1 {
-            font-size: 1.6rem;
-            font-weight: 700;
+        .form-section {
+            flex: 1.25;
+            padding: 40px 38px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+
+        .form-heading {
+            font-size: 1.5rem;
+            font-weight: 800;
             color: var(--text-main);
-            margin-bottom: 5px;
-            letter-spacing: -0.5px;
+            margin-bottom: 4px;
         }
 
-        .subtitle {
-            font-size: 0.9rem;
+        .form-subheading {
+            font-size: 0.88rem;
             color: var(--text-muted);
-            margin-bottom: 20px;
+            margin-bottom: 22px;
         }
-
 
         .form-group {
-            margin-bottom: 15px;
-            text-align: left;
+            margin-bottom: 16px;
         }
 
         .form-group label {
             display: block;
-            margin-bottom: 5px;
-            font-size: 0.8rem;
-            font-weight: 600;
+            margin-bottom: 6px;
+            font-size: 0.76rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
             color: var(--text-muted);
-            padding-left: 5px;
         }
 
-        select,
-        input {
+        .input-shell {
+            position: relative;
+        }
+
+        .form-control-modern {
             width: 100%;
-            padding: 12px 16px;
-            border: 2px solid transparent;
+            padding: 12px 15px;
+            border: 1.5px solid #e2e8f0;
             border-radius: 12px;
-            background: rgba(255, 255, 255, 0.9);
-            font-size: 0.95rem;
+            background: #f8fafc;
+            font-size: 0.94rem;
             color: var(--text-main);
-            transition: all 0.3s ease;
-            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.02);
+            transition: all 0.2s ease;
             font-family: inherit;
         }
 
-        select:focus,
-        input:focus {
+        .form-control-modern:focus {
             outline: none;
             border-color: var(--primary-color);
-            background: #fff;
-            box-shadow: 0 0 0 4px rgba(76, 175, 80, 0.1);
+            background: #ffffff;
+            box-shadow: 0 0 0 4px rgba(22, 163, 74, 0.14);
         }
 
-        button {
+        select.form-control-modern {
+            appearance: none;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: right 14px center;
+            background-size: 18px;
+            padding-right: 42px;
+        }
+
+        .toggle-password {
+            position: absolute;
+            right: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            border: none;
+            background: transparent;
+            color: var(--text-muted);
+            cursor: pointer;
+            padding: 4px;
+            display: flex;
+            align-items: center;
+        }
+
+        .toggle-password:hover {
+            color: var(--text-main);
+        }
+
+        .login-btn {
             width: 100%;
-            padding: 14px;
-            background: var(--primary-color);
-            color: white;
+            padding: 13px;
+            background: linear-gradient(135deg, var(--primary-color), var(--primary-hover));
+            color: #ffffff;
             border: none;
             border-radius: 12px;
-            font-size: 1.05rem;
-            font-weight: 600;
+            font-size: 1rem;
+            font-weight: 700;
             cursor: pointer;
-            transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
-            margin-top: 5px;
-            box-shadow: 0 4px 15px rgba(76, 175, 80, 0.3);
+            transition: all 0.2s ease;
+            margin-top: 6px;
+            box-shadow: 0 10px 22px rgba(22, 163, 74, 0.26);
         }
 
-        button:hover {
-            background: var(--primary-hover);
-            transform: translateY(-2px);
-            box-shadow: 0 6px 20px rgba(76, 175, 80, 0.4);
+        .login-btn:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 14px 28px rgba(22, 163, 74, 0.34);
         }
 
-        button:active {
-            transform: translateY(0);
+        .form-footer-links {
+            margin-top: 20px;
+            padding-top: 14px;
+            border-top: 1px solid #e2e8f0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.82rem;
+            color: var(--text-muted);
         }
 
-        /* Customize select arrow */
-        select {
-            appearance: none;
-            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23636e72' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
-            background-repeat: no-repeat;
-            background-position: right 15px center;
-            background-size: 18px;
-            padding-right: 45px;
+        .admin-access-link {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            color: var(--text-muted);
+            text-decoration: none;
+            font-weight: 600;
+            transition: color 0.2s ease;
+        }
+
+        .admin-access-link:hover {
+            color: var(--primary-color);
         }
 
         @media (max-width: 850px) {
-            .login-card {
+            .login-shell {
                 flex-direction: column;
-                max-width: 450px;
-                border-radius: 24px;
-                height: auto;
+                max-width: 460px;
             }
 
             .brand-section {
-                padding: 30px;
-                border-right: none;
-                border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+                padding: 28px 26px;
+            }
+
+            .brand-checklist {
+                display: none;
             }
 
             .form-section {
-                padding: 30px;
-            }
-        }
-
-        @media (max-width: 480px) {
-            .login-card {
-                border-radius: 0;
-                height: 100vh;
-                max-width: 100%;
-            }
-
-            body {
-                padding: 0;
+                padding: 28px 26px;
             }
         }
     </style>
 </head>
 
 <body>
-    <div class="login-card">
+    <div class="login-shell">
         <div class="brand-section">
-            <div class="logo-container">
-                <img src="asset/logo.jpg" alt="Logo">
+            <div>
+                <div class="logo-container">
+                    <img src="asset/logo.jpg" alt="Institution Logo">
+                </div>
+                <h1>Semester Examinations</h1>
+                <p class="subtitle">Select your scheduled course and sign in with your admission number and exam PIN.</p>
+                <ul class="brand-checklist">
+                    <li><span class="check-dot"></span><span>Auto-saved answers on every selection</span></li>
+                    <li><span class="check-dot"></span><span>Real-time countdown &amp; downtime protection</span></li>
+                    <li><span class="check-dot"></span><span>Built-in calculator &amp; question review map</span></li>
+                </ul>
             </div>
-            <h1>Semester Examinations</h1>
-            <p class="subtitle">Welcome back. Please verify your identity to begin the exam session.</p>
+            <div class="small" style="color: #94a3b8; margin-top: 24px;">CBT Student Portal</div>
         </div>
 
         <div class="form-section">
+            <div class="form-heading">Candidate Sign In</div>
+            <p class="form-subheading">Verify your details to proceed to the exam instructions.</p>
+
             <form id="loginForm" method="POST">
                 <div class="form-group">
-                    <label>Select Examination</label>
-                    <select name="exam" required>
+                    <label for="examSelect">Select Examination</label>
+                    <select id="examSelect" name="exam" class="form-control-modern" required>
                         <option value=''>Choose an exam...</option>
                         <?php
                         foreach ($exams as $exam) {
@@ -407,19 +477,46 @@ if (isset($_GET['error'])) {
                 </div>
 
                 <div class="form-group">
-                    <label>Admission Number</label>
-                    <input type="text" name="username" placeholder="Admission Number" required autocomplete="off">
+                    <label for="studentUsername">Admission Number</label>
+                    <input type="text" id="studentUsername" name="username" class="form-control-modern" placeholder="e.g. ACHST/MLT/2025/004" required autocomplete="off" autofocus>
                 </div>
 
                 <div class="form-group">
-                    <label>Password</label>
-                    <input type="password" name="password" placeholder="••••••••" required>
+                    <label for="studentPassword">Exam PIN / Password</label>
+                    <div class="input-shell">
+                        <input type="password" id="studentPassword" name="password" class="form-control-modern pe-5" placeholder="••••••••" required>
+                        <button type="button" class="toggle-password" id="toggleStudentPassword" aria-label="Show password">
+                            <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                                <circle cx="12" cy="12" r="3"></circle>
+                            </svg>
+                        </button>
+                    </div>
                 </div>
 
-                <button type="submit">Login</button>
+                <button type="submit" class="login-btn" id="studentLoginBtn">Login</button>
             </form>
+
+            <div class="form-footer-links">
+               
+            </div>
         </div>
     </div>
+
+    <script>
+        document.getElementById('toggleStudentPassword').addEventListener('click', function () {
+            var input = document.getElementById('studentPassword');
+            var isHidden = input.type === 'password';
+            input.type = isHidden ? 'text' : 'password';
+            this.setAttribute('aria-label', isHidden ? 'Hide password' : 'Show password');
+        });
+
+        document.getElementById('loginForm').addEventListener('submit', function () {
+            var btn = document.getElementById('studentLoginBtn');
+            btn.disabled = true;
+            btn.textContent = 'Verifying...';
+        });
+    </script>
     <?php if (isset($error) && ! empty($error)) { ?>
         <script>
             $(document).ready(function() {
@@ -427,7 +524,7 @@ if (isset($_GET['error'])) {
                     toast: true,
                     position: "top-end",
                     showConfirmButton: false,
-                    timer: 3000,
+                    timer: 3500,
                     timerProgressBar: true,
                     didOpen: (toast) => {
                         toast.onmouseenter = Swal.stopTimer;
@@ -436,7 +533,7 @@ if (isset($_GET['error'])) {
                 }).fire({
                     icon: "error",
                     title: "Authentication Failed",
-                    text: '<?php echo htmlspecialchars($error); ?>'
+                    text: '<?php echo addslashes($error); ?>'
                 });
             });
         </script>

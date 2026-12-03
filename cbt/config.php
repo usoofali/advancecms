@@ -3,7 +3,7 @@
 $servername = 'localhost';
 $username = 'root';
 $password = '';
-$dbname = 'mock';
+$dbname = 'cbt';
 
 $conn = new mysqli($servername, $username, $password, $dbname);
 

@@ -103,12 +103,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         .logo-badge {
-            width: 78px;
-            height: 78px;
-            border-radius: 20px;
-            object-fit: cover;
-            border: 3px solid rgba(255, 255, 255, 0.25);
-            box-shadow: 0 12px 24px rgba(0, 0, 0, 0.28);
+            width: 84px;
+            height: auto;
+            max-height: 84px;
+            object-fit: contain;
+            display: block;
+            border: none;
+            border-radius: 0;
+            box-shadow: none;
+            background: transparent;
             margin-bottom: 22px;
         }
 
@@ -256,11 +259,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             display: inline-flex;
             align-items: center;
             gap: 6px;
-            margin-top: 22px;
-            font-size: 0.88rem;
+            font-size: 0.85rem;
             color: var(--text-muted);
             text-decoration: none;
             font-weight: 600;
+            transition: color 0.2s ease;
+        }
+
+        .form-footer-links {
+            margin-top: 22px;
+            padding-top: 14px;
+            border-top: 1px solid #e2e8f0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.82rem;
+            color: var(--text-muted);
         }
 
         .back-link:hover {
@@ -334,12 +348,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <button type="submit" class="submit-btn" id="loginSubmitBtn">Sign In to Admin Panel</button>
             </form>
 
-            <div>
+            <div class="form-footer-links">
+                <span>Writing an exam?</span>
                 <a href="index.php" class="back-link">
                     <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                         <path d="M19 12H5M12 19l-7-7 7-7"></path>
                     </svg>
-                    Return to Student Login
+                    Student Login
                 </a>
             </div>
         </div>

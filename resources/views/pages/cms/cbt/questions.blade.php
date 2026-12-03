@@ -81,6 +81,39 @@ new #[Layout('layouts.app')] #[Title('CBT Questions Bank')] class extends Compon
         $this->options[$this->correct_index]['is_correct'] = true;
     }
 
+    /**
+     * Authorize access to a given CBT exam based on user role and department/course scope.
+     */
+    private function authorizeExamAccess(CbtExam $exam): ?string
+    {
+        $user = auth()->user();
+        $isSuperAdmin = $user->hasRole('Super Admin');
+        $isInstAdmin = $user->hasRole('Institutional Admin');
+        $scopedDeptIds = array_unique(array_merge(
+            $user->getScopedModelIds('Head of Department (HOD)', Department::class),
+            $user->getScopedModelIds('Academic Secretary', Department::class),
+            $user->getScopedModelIds('Exam Officer', Department::class)
+        ));
+        $isRestrictedLecturer = ! $isSuperAdmin && ! $isInstAdmin && empty($scopedDeptIds);
+
+        if ($isRestrictedLecturer) {
+            $isAllocated = DB::table('course_allocations')
+                ->where('user_id', $user->id)
+                ->where('course_id', $exam->course_id)
+                ->exists();
+            if (! $isAllocated) {
+                return 'You do not have access to this examination.';
+            }
+        } elseif (! empty($scopedDeptIds)) {
+            $course = Course::find($exam->course_id);
+            if ($course && ! in_array($course->department_id, $scopedDeptIds)) {
+                return 'This examination belongs to a course outside your department.';
+            }
+        }
+
+        return null;
+    }
+
     public function addOption(): void
     {
         $this->options[] = ['text' => '', 'is_correct' => false];
@@ -100,45 +133,40 @@ new #[Layout('layouts.app')] #[Title('CBT Questions Bank')] class extends Compon
             Gate::authorize('cbt_questions.create');
         }
 
-        $user = auth()->user();
-        $isSuperAdmin = $user->hasRole('Super Admin');
-        $isInstAdmin = $user->hasRole('Institutional Admin');
-        $scopedDeptIds = array_unique(array_merge(
-            $user->getScopedModelIds('Head of Department (HOD)', Department::class),
-            $user->getScopedModelIds('Academic Secretary', Department::class),
-            $user->getScopedModelIds('Exam Officer', Department::class)
-        ));
-        $isRestrictedLecturer = !$isSuperAdmin && !$isInstAdmin && empty($scopedDeptIds);
-
         $this->validate([
             'selectedExamId' => [
                 'required',
                 'exists:cbt_exams,id',
-                function ($attribute, $value, $fail) use ($isRestrictedLecturer, $user, $scopedDeptIds) {
+                function ($attribute, $value, $fail) {
                     $exam = CbtExam::find($value);
                     if ($exam) {
-                        if ($isRestrictedLecturer) {
-                            $isAllocated = DB::table('course_allocations')
-                                ->where('user_id', $user->id)
-                                ->where('course_id', $exam->course_id)
-                                ->exists();
-                            if (!$isAllocated) {
-                                $fail('You do not have access to this examination.');
-                            }
-                        } elseif (!empty($scopedDeptIds)) {
-                            $course = Course::find($exam->course_id);
-                            if ($course && !in_array($course->department_id, $scopedDeptIds)) {
-                                $fail('This examination belongs to a course outside your department.');
-                            }
+                        $denial = $this->authorizeExamAccess($exam);
+                        if ($denial !== null) {
+                            $fail($denial);
                         }
                     }
-                }
+                },
             ],
             'question_text' => 'required|string',
             'options.*.text' => 'required|string',
         ]);
 
-        DB::transaction(function () {
+        $limitExceeded = false;
+        $examLimit = 0;
+
+        DB::transaction(function () use (&$limitExceeded, &$examLimit) {
+            $exam = CbtExam::where('id', $this->selectedExamId)->lockForUpdate()->firstOrFail();
+            $examLimit = (int) $exam->total_questions;
+
+            if (! $this->editingId) {
+                $currentCount = CbtQuestion::where('cbt_exam_id', $exam->id)->count();
+                if ($currentCount >= $examLimit) {
+                    $limitExceeded = true;
+
+                    return;
+                }
+            }
+
             $data = [
                 'cbt_exam_id' => $this->selectedExamId,
                 'question_text' => $this->question_text,
@@ -172,6 +200,17 @@ new #[Layout('layouts.app')] #[Title('CBT Questions Bank')] class extends Compon
             );
         });
 
+        if ($limitExceeded) {
+            $msg = "Cannot add more questions: this examination is limited to {$examLimit} question(s).";
+            $this->addError('question_text', $msg);
+            $this->dispatch('notify', [
+                'type' => 'error',
+                'message' => $msg,
+            ]);
+
+            return;
+        }
+
         $this->showModal = false;
         $this->reset(['editingId', 'question_text']);
         $this->resetOptions();
@@ -190,39 +229,19 @@ new #[Layout('layouts.app')] #[Title('CBT Questions Bank')] class extends Compon
             Gate::authorize('cbt_questions.view');
         }
 
-        $user = auth()->user();
-        $isSuperAdmin = $user->hasRole('Super Admin');
-        $isInstAdmin = $user->hasRole('Institutional Admin');
-        $scopedDeptIds = array_unique(array_merge(
-            $user->getScopedModelIds('Head of Department (HOD)', Department::class),
-            $user->getScopedModelIds('Academic Secretary', Department::class),
-            $user->getScopedModelIds('Exam Officer', Department::class)
-        ));
-        $isRestrictedLecturer = !$isSuperAdmin && !$isInstAdmin && empty($scopedDeptIds);
-
         $this->validate([
             'selectedExamId' => [
                 'required',
                 'exists:cbt_exams,id',
-                function ($attribute, $value, $fail) use ($isRestrictedLecturer, $user, $scopedDeptIds) {
+                function ($attribute, $value, $fail) {
                     $exam = CbtExam::find($value);
                     if ($exam) {
-                        if ($isRestrictedLecturer) {
-                            $isAllocated = DB::table('course_allocations')
-                                ->where('user_id', $user->id)
-                                ->where('course_id', $exam->course_id)
-                                ->exists();
-                            if (!$isAllocated) {
-                                $fail('You do not have access to this examination.');
-                            }
-                        } elseif (!empty($scopedDeptIds)) {
-                            $course = Course::find($exam->course_id);
-                            if ($course && !in_array($course->department_id, $scopedDeptIds)) {
-                                $fail('This examination belongs to a course outside your department.');
-                            }
+                        $denial = $this->authorizeExamAccess($exam);
+                        if ($denial !== null) {
+                            $fail($denial);
                         }
                     }
-                }
+                },
             ],
             'csvFile' => 'required|file|mimes:csv,txt|max:1024',
         ]);
@@ -234,29 +253,49 @@ new #[Layout('layouts.app')] #[Title('CBT Questions Bank')] class extends Compon
         fgetcsv($file);
 
         $importCount = 0;
+        $skippedOverLimit = 0;
+        $examLimit = 0;
+        $alreadyFull = false;
 
-        DB::transaction(function () use ($file, &$importCount) {
+        DB::transaction(function () use ($file, &$importCount, &$skippedOverLimit, &$examLimit, &$alreadyFull) {
+            $exam = CbtExam::where('id', $this->selectedExamId)->lockForUpdate()->firstOrFail();
+            $examLimit = (int) $exam->total_questions;
+            $currentCount = CbtQuestion::where('cbt_exam_id', $exam->id)->count();
+            $remainingSlots = max(0, $examLimit - $currentCount);
+
+            if ($remainingSlots === 0) {
+                $alreadyFull = true;
+
+                return;
+            }
+
             while (($row = fgetcsv($file)) !== false) {
                 // Expected: Question Text, Opt1, Opt2, Opt3, Opt4, Correct Index (1-4), Marks
-                if (count($row) < 6)
+                if (count($row) < 6) {
                     continue;
+                }
+
+                if ($importCount >= $remainingSlots) {
+                    $skippedOverLimit++;
+
+                    continue;
+                }
 
                 // Ensure all columns in the row are valid UTF-8
                 $row = array_map(function ($value) {
                     if ($value === null) {
                         return null;
                     }
-                    if (!mb_check_encoding($value, 'UTF-8')) {
-                        // Attempt to convert from Windows-1252 to UTF-8
+                    if (! mb_check_encoding($value, 'UTF-8')) {
                         $value = mb_convert_encoding($value, 'UTF-8', 'Windows-1252');
                     }
-                    // Strip/replace any remaining invalid UTF-8 sequences just in case
+
                     return mb_convert_encoding($value, 'UTF-8', 'UTF-8');
                 }, $row);
 
                 $qText = $row[0];
                 $opts = [$row[1], $row[2], $row[3], $row[4]];
-                $correctIdx = (int) $row[5] - 1; // Convert 1-4 to 0-3
+                $correctIdx = (int) $row[5] - 1;
 
                 $question = CbtQuestion::create([
                     'uuid' => (string) Str::uuid(),
@@ -267,8 +306,9 @@ new #[Layout('layouts.app')] #[Title('CBT Questions Bank')] class extends Compon
                 ]);
 
                 foreach ($opts as $idx => $optText) {
-                    if (empty($optText))
+                    if (empty($optText)) {
                         continue;
+                    }
                     $question->options()->create([
                         'uuid' => (string) Str::uuid(),
                         'option_text' => $optText,
@@ -280,6 +320,18 @@ new #[Layout('layouts.app')] #[Title('CBT Questions Bank')] class extends Compon
         });
 
         fclose($file);
+
+        if ($alreadyFull) {
+            $msg = "Question bank is already full ({$examLimit}/{$examLimit}). Delete questions or increase the exam limit before importing.";
+            $this->addError('csvFile', $msg);
+            $this->dispatch('notify', [
+                'type' => 'error',
+                'message' => $msg,
+            ]);
+
+            return;
+        }
+
         $this->showImportModal = false;
         $this->reset('csvFile');
 
@@ -290,9 +342,13 @@ new #[Layout('layouts.app')] #[Title('CBT Questions Bank')] class extends Compon
             subject: CbtExam::find($this->selectedExamId)
         );
 
+        $notifyMsg = $skippedOverLimit > 0
+            ? "Imported {$importCount} question(s). Exam limit of {$examLimit} reached; {$skippedOverLimit} extra row(s) were skipped."
+            : "Successfully imported {$importCount} questions.";
+
         $this->dispatch('notify', [
-            'type' => 'success',
-            'message' => "Successfully imported {$importCount} questions.",
+            'type' => $skippedOverLimit > 0 ? 'warning' : 'success',
+            'message' => $notifyMsg,
         ]);
     }
 
@@ -567,6 +623,7 @@ new #[Layout('layouts.app')] #[Title('CBT Questions Bank')] class extends Compon
             'stats' => [
                 'total_added' => $addedCount,
                 'required' => $currentExam?->total_questions ?? 0,
+                'remaining' => $currentExam ? max(0, $currentExam->total_questions - $addedCount) : 0,
                 'is_ready' => $currentExam && $addedCount >= $currentExam->total_questions,
             ],
             'questions' => $this->selectedExamId
@@ -588,14 +645,17 @@ new #[Layout('layouts.app')] #[Title('CBT Questions Bank')] class extends Compon
         </div>
         @if($selectedExamId)
             <div class="flex flex-wrap items-center gap-2">
+                @if($stats['is_ready'])
+                    <flux:badge color="success" icon="check-circle">{{ __('Limit Reached') }} ({{ $stats['total_added'] }}/{{ $stats['required'] }})</flux:badge>
+                @endif
                 @canany(['cbt_questions.import', 'cbt_questions.view'])
-                    <flux:button icon="arrow-up-tray" variant="subtle" wire:click="$set('showImportModal', true)" class="flex-1 sm:flex-none">{{ __('Import CSV') }}</flux:button>
+                    <flux:button icon="arrow-up-tray" variant="subtle" wire:click="$set('showImportModal', true)" :disabled="$stats['is_ready']" class="flex-1 sm:flex-none">{{ __('Import CSV') }}</flux:button>
                 @endcanany
                 @canany(['cbt_questions.export', 'cbt_questions.view'])
                     <flux:button icon="arrow-down-tray" variant="subtle" wire:click="exportCsv" class="flex-1 sm:flex-none">{{ __('Export CSV') }}</flux:button>
                 @endcanany
                 @can('cbt_questions.create')
-                    <flux:button variant="primary" icon="plus" wire:click="$set('showModal', true)" class="flex-1 sm:flex-none">{{ __('New Question') }}</flux:button>
+                    <flux:button variant="primary" icon="plus" wire:click="$set('showModal', true)" :disabled="$stats['is_ready']" class="flex-1 sm:flex-none">{{ __('New Question') }}</flux:button>
                 @endcan
             </div>
         @endif
@@ -801,6 +861,11 @@ new #[Layout('layouts.app')] #[Title('CBT Questions Bank')] class extends Compon
 
             <div class="space-y-3">
                 <flux:text size="sm" class="font-bold">{{ __('CSV Template Requirements:') }}</flux:text>
+                @if($selectedExamId)
+                    <flux:text size="xs" class="text-blue-600 dark:text-blue-400 font-medium">
+                        {{ __('Remaining capacity:') }} {{ $stats['remaining'] }} {{ __('of') }} {{ $stats['required'] }} {{ __('questions') }}.
+                    </flux:text>
+                @endif
                 <ul class="text-xs text-zinc-500 space-y-1 list-disc pl-4">
                     <li>{{ __('Column 1: Question Text') }}</li>
                     <li>{{ __('Column 2-5: Option 1, 2, 3, 4') }}</li>

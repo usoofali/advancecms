@@ -49,10 +49,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_config'])) {
     }
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['master_purge'])) {
+    $confirmPhrase = strtoupper(trim($_POST['confirm_phrase'] ?? ''));
+    $adminPasswordRaw = trim($_POST['admin_password'] ?? '');
+    $adminPasswordUpper = strtoupper($adminPasswordRaw);
+    $purgeScope = $_POST['purge_scope'] ?? 'all';
+    $clearMeta = isset($_POST['clear_programs_and_logs']);
+
+    $adminStmt = $pdo->prepare("SELECT password FROM users WHERE user_id = ? AND role = 'admin'");
+    $adminStmt->execute([$_SESSION['user_id'] ?? 0]);
+    $storedAdminPass = trim((string) $adminStmt->fetchColumn());
+
+    if ($confirmPhrase !== 'PURGE') {
+        $message = 'Purge cancelled: confirmation text must be exactly PURGE.';
+        $messageType = 'danger';
+    } elseif ($storedAdminPass === '' || ($adminPasswordUpper !== strtoupper($storedAdminPass) && $adminPasswordRaw !== $storedAdminPass)) {
+        $message = 'Purge denied: invalid administrator password.';
+        $messageType = 'danger';
+    } else {
+        $purgeResult = purge_local_cbt_data($purgeScope, $clearMeta);
+        $message = $purgeResult['message'];
+        $messageType = $purgeResult['success'] ? 'success' : 'danger';
+    }
+}
+
 // Fetch Sync Stats
 $synced_programs = $pdo->query('SELECT COUNT(*) FROM dept')->fetchColumn();
 $cms_exams = $pdo->query('SELECT COUNT(*) FROM exams WHERE cms_uuid IS NOT NULL')->fetchColumn();
 $local_only = $pdo->query('SELECT COUNT(*) FROM exams WHERE cms_uuid IS NULL')->fetchColumn();
+$total_students_local = $pdo->query("SELECT COUNT(*) FROM users WHERE role != 'admin'")->fetchColumn();
 $pending_results = $pdo->query('SELECT COUNT(*) FROM exam_session s JOIN exams e ON s.exam = e.id WHERE e.cms_uuid IS NOT NULL AND s.is_synced = 0 AND s.submit_status = 1')->fetchColumn();
 
 // Fetch Sync History
@@ -211,6 +236,91 @@ $hasToken = ! empty($config['api_token']);
                 </table>
             </div>
             <button class="btn btn-outline-secondary w-100 btn-sm mt-3" data-bs-toggle="modal" data-bs-target="#configModal">Edit Configuration</button>
+        </div>
+
+        <div class="glass-card p-4 mt-4 border border-danger-subtle" id="master-purge">
+            <h5 class="fw-bold text-danger mb-2 d-flex align-items-center gap-2">
+                <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path></svg>
+                Master Purge
+            </h5>
+            <p class="x-small text-muted mb-3">
+                Wipe local student and exam records before a new exam cycle. Administrator accounts and sync configuration are preserved.
+            </p>
+            <div class="d-flex justify-content-between small mb-2">
+                <span class="text-muted">Local Exams</span>
+                <span class="fw-bold"><?php echo (int) ($cms_exams + $local_only); ?></span>
+            </div>
+            <div class="d-flex justify-content-between small mb-3">
+                <span class="text-muted">Student Records</span>
+                <span class="fw-bold"><?php echo (int) $total_students_local; ?></span>
+            </div>
+            <?php if ($pending_results > 0) { ?>
+                <div class="alert alert-warning py-2 px-3 x-small mb-3">
+                    <b>Warning:</b> <?php echo (int) $pending_results; ?> submitted result(s) have not been pushed to CMS yet.
+                </div>
+            <?php } ?>
+            <button type="button" class="btn btn-outline-danger w-100 btn-sm fw-bold rounded-3" data-bs-toggle="modal" data-bs-target="#masterPurgeModal">
+                Open Master Purge...
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Master Purge Modal -->
+<div class="modal fade" id="masterPurgeModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header border-0 bg-danger-subtle rounded-top-4 px-4 py-3">
+                <h5 class="modal-title fw-bold text-danger mb-0">Master Purge — Confirm Reset</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form method="POST">
+                <input type="hidden" name="master_purge" value="1">
+                <div class="modal-body p-4">
+                    <?php if ($pending_results > 0) { ?>
+                        <div class="alert alert-warning x-small mb-3">
+                            You still have <b><?php echo (int) $pending_results; ?></b> unsynced result(s). Push results to the CMS before purging if you still need them.
+                        </div>
+                    <?php } ?>
+
+                    <div class="mb-3">
+                        <label class="x-small fw-bold text-uppercase text-muted mb-2 d-block">Purge Scope</label>
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="radio" name="purge_scope" id="scopeAll" value="all" checked>
+                            <label class="form-check-label small" for="scopeAll">
+                                <b>All Students, Exams, Questions &amp; Sessions</b> (full CBT lab reset)
+                            </label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="purge_scope" id="scopeStudents" value="students_only">
+                            <label class="form-check-label small" for="scopeStudents">
+                                <b>Students &amp; Sessions Only</b> (keep synced exams and questions)
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="form-check mb-3">
+                        <input class="form-check-input" type="checkbox" name="clear_programs_and_logs" id="clearMetaCheck" value="1">
+                        <label class="form-check-label x-small text-muted" for="clearMetaCheck">
+                            Also clear synced Programs (<code>dept</code>) and Sync History logs
+                        </label>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="x-small fw-bold text-uppercase text-muted mb-1" for="confirmPhraseInput">Type <code>PURGE</code> to confirm</label>
+                        <input type="text" id="confirmPhraseInput" name="confirm_phrase" class="form-control rounded-3" placeholder="PURGE" required autocomplete="off">
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="x-small fw-bold text-uppercase text-muted mb-1" for="adminPassPurge">Administrator Password</label>
+                        <input type="password" id="adminPassPurge" name="admin_password" class="form-control rounded-3" placeholder="Enter your admin password" required>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0 px-4 pb-4">
+                    <button type="button" class="btn btn-light rounded-pill px-4" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-danger rounded-pill px-4 fw-bold">Execute Purge</button>
+                </div>
+            </form>
         </div>
     </div>
 </div>

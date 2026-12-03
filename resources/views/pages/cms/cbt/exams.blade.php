@@ -1,12 +1,14 @@
 <?php
 
 use App\Models\CbtExam;
+use App\Models\CbtOption;
 use App\Models\CbtQuestion;
 use App\Models\Course;
 use App\Models\AcademicSession;
 use App\Models\Semester;
 use App\Models\Program;
 use App\Models\Department;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -20,8 +22,17 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
 
     public bool $showModal = false;
     public bool $showDeleteModal = false;
+    public bool $showCapModal = false;
     public $editingId = null;
     public $deletingId = null;
+    public $cappingExamId = null;
+    public string $cappingExamTitle = '';
+    public int $cappingTotalAdded = 0;
+    public int $cappingLimit = 0;
+    public int $cappingExcessCount = 0;
+    public string $cappingFirstKeptText = '';
+    public string $cappingLastKeptText = '';
+    public string $cappingFirstRemovedText = '';
 
     public function mount(): void
     {
@@ -32,7 +43,7 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
     public string $search = '';
 
     #[Url]
-    public string $filter_status = 'active';
+    public string $filter_status = '';
 
     public $exam_date = '';
     public $course_id = '';
@@ -42,11 +53,57 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
     public int $total_questions = 50;
     public bool $randomize_questions = true;
     public bool $randomize_options = true;
-    public string $status = 'active';
+    public string $status = 'draft';
 
     // Cascading filters for course selection
     public $filter_program_id = '';
     public $filter_level = '';
+
+    /**
+     * Resolve role-based department scoping context for the current user.
+     *
+     * @return array{isRestrictedLecturer: bool, scopedDeptIds: array<int, int>}
+     */
+    private function accessScope(): array
+    {
+        $user = auth()->user();
+        $isSuperAdmin = $user->hasRole('Super Admin');
+        $isInstAdmin = $user->hasRole('Institutional Admin');
+        $scopedDeptIds = array_unique(array_merge(
+            $user->getScopedModelIds('Head of Department (HOD)', Department::class),
+            $user->getScopedModelIds('Academic Secretary', Department::class),
+            $user->getScopedModelIds('Exam Officer', Department::class)
+        ));
+
+        return [
+            'isRestrictedLecturer' => ! $isSuperAdmin && ! $isInstAdmin && empty($scopedDeptIds),
+            'scopedDeptIds' => $scopedDeptIds,
+        ];
+    }
+
+    /**
+     * Ensure the current user is permitted to manage the given exam.
+     */
+    private function authorizeExamAccess(CbtExam $exam): void
+    {
+        $scope = $this->accessScope();
+
+        if ($scope['isRestrictedLecturer']) {
+            $isAllocated = \Illuminate\Support\Facades\DB::table('course_allocations')
+                ->where('user_id', auth()->id())
+                ->where('course_id', $exam->course_id)
+                ->exists();
+
+            if (! $isAllocated) {
+                abort(403, 'Unauthorized action.');
+            }
+        } elseif (! empty($scope['scopedDeptIds'])) {
+            $course = $exam->course ?? Course::find($exam->course_id);
+            if ($course && ! in_array($course->department_id, $scope['scopedDeptIds'])) {
+                abort(403, 'Unauthorized action.');
+            }
+        }
+    }
 
     public function updatedAcademicSessionId(): void
     {
@@ -74,14 +131,9 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
         }
 
         $user = auth()->user();
-        $isSuperAdmin = $user->hasRole('Super Admin');
-        $isInstAdmin = $user->hasRole('Institutional Admin');
-        $scopedDeptIds = array_unique(array_merge(
-            $user->getScopedModelIds('Head of Department (HOD)', Department::class),
-            $user->getScopedModelIds('Academic Secretary', Department::class),
-            $user->getScopedModelIds('Exam Officer', Department::class)
-        ));
-        $isRestrictedLecturer = !$isSuperAdmin && !$isInstAdmin && empty($scopedDeptIds);
+        $scope = $this->accessScope();
+        $isRestrictedLecturer = $scope['isRestrictedLecturer'];
+        $scopedDeptIds = $scope['scopedDeptIds'];
 
         $this->validate([
             'course_id' => [
@@ -93,16 +145,16 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
                             ->where('user_id', $user->id)
                             ->where('course_id', $value)
                             ->exists();
-                        if (!$isAllocated) {
+                        if (! $isAllocated) {
                             $fail('You are not allocated to this course.');
                         }
-                    } elseif (!empty($scopedDeptIds)) {
+                    } elseif (! empty($scopedDeptIds)) {
                         $course = Course::find($value);
-                        if ($course && !in_array($course->department_id, $scopedDeptIds)) {
+                        if ($course && ! in_array($course->department_id, $scopedDeptIds)) {
                             $fail('This course does not belong to your scoped department.');
                         }
                     }
-                }
+                },
             ],
             'academic_session_id' => 'required|exists:academic_sessions,id',
             'exam_date' => 'required|date',
@@ -116,16 +168,50 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
             ->where('name', $semesterName)
             ->first();
 
-        if (!$semester) {
+        if (! $semester) {
             $this->addError('course_id', 'The semester for this course is not configured in the selected academic session.');
             return;
         }
 
         $this->semester_id = $semester->id;
 
+        $duplicateExists = CbtExam::query()
+            ->where('institution_id', auth()->user()->institution_id)
+            ->where('course_id', $this->course_id)
+            ->where('academic_session_id', $this->academic_session_id)
+            ->where('semester_id', $this->semester_id)
+            ->when($this->editingId, fn ($q) => $q->where('id', '!=', $this->editingId))
+            ->exists();
+
+        if ($duplicateExists) {
+            $msg = 'An examination already exists for this course in the selected academic session and semester.';
+            $this->addError('course_id', $msg);
+            $this->dispatch('notify', [
+                'type' => 'error',
+                'message' => $msg,
+            ]);
+
+            return;
+        }
+
+        $existingExam = $this->editingId ? CbtExam::findOrFail($this->editingId) : null;
+        if ($existingExam && $existingExam->status === 'active') {
+            $addedCount = $existingExam->questions()->count();
+            if ($this->total_questions > $addedCount) {
+                $msg = "Move exam to draft before increasing target questions above the current {$addedCount} question(s).";
+                $this->addError('total_questions', $msg);
+                $this->dispatch('notify', [
+                    'type' => 'error',
+                    'message' => $msg,
+                ]);
+
+                return;
+            }
+        }
+
         $data = [
             'institution_id' => auth()->user()->institution_id,
-            'title' => Course::find($this->course_id)->title,
+            'title' => $course->title,
             'course_id' => $this->course_id,
             'academic_session_id' => $this->academic_session_id,
             'semester_id' => $this->semester_id,
@@ -134,17 +220,17 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
             'total_questions' => $this->total_questions,
             'randomize_questions' => $this->randomize_questions,
             'randomize_options' => $this->randomize_options,
-            'status' => $this->status,
+            'status' => $existingExam ? $existingExam->status : 'draft',
         ];
 
-        if ($this->editingId) {
-            $exam = CbtExam::find($this->editingId);
-            $exam->update($data);
+        if ($existingExam) {
+            $existingExam->update($data);
+            $exam = $existingExam;
             $msg = 'Examination rules updated.';
         } else {
             $data['uuid'] = (string) Str::uuid();
             $exam = CbtExam::create($data);
-            $msg = 'Examination created successfully.';
+            $msg = 'Examination created in draft status.';
         }
 
         ActivityLogger::log(
@@ -165,40 +251,8 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
 
     public function edit($id): void
     {
-        $user = auth()->user();
-        $isSuperAdmin = $user->hasRole('Super Admin');
-        $isInstAdmin = $user->hasRole('Institutional Admin');
-        $scopedDeptIds = array_unique(array_merge(
-            $user->getScopedModelIds('Head of Department (HOD)', Department::class),
-            $user->getScopedModelIds('Academic Secretary', Department::class),
-            $user->getScopedModelIds('Exam Officer', Department::class)
-        ));
-        $isRestrictedLecturer = !$isSuperAdmin && !$isInstAdmin && empty($scopedDeptIds);
-
-        if ($isRestrictedLecturer) {
-            $isAllocated = \Illuminate\Support\Facades\DB::table('course_allocations')
-                ->where('user_id', $user->id)
-                ->where('course_id', function ($query) use ($id) {
-                    $query->select('course_id')
-                        ->from('cbt_exams')
-                        ->where('id', $id)
-                        ->limit(1);
-                })
-                ->exists();
-            if (!$isAllocated) {
-                abort(403, 'Unauthorized action.');
-            }
-        } elseif (!empty($scopedDeptIds)) {
-            $exam = CbtExam::find($id);
-            if ($exam) {
-                $course = Course::find($exam->course_id);
-                if ($course && !in_array($course->department_id, $scopedDeptIds)) {
-                    abort(403, 'Unauthorized action.');
-                }
-            }
-        }
-
         $exam = CbtExam::with('course')->findOrFail($id);
+        $this->authorizeExamAccess($exam);
         $this->editingId = $exam->id;
         $this->exam_date = $exam->exam_date ? \Carbon\Carbon::parse($exam->exam_date)->format('Y-m-d') : '';
         $this->course_id = $exam->course_id;
@@ -222,46 +276,29 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
     {
         Gate::authorize('cbt_exams.edit');
 
-        $user = auth()->user();
-        $isSuperAdmin = $user->hasRole('Super Admin');
-        $isInstAdmin = $user->hasRole('Institutional Admin');
-        $scopedDeptIds = array_unique(array_merge(
-            $user->getScopedModelIds('Head of Department (HOD)', Department::class),
-            $user->getScopedModelIds('Academic Secretary', Department::class),
-            $user->getScopedModelIds('Exam Officer', Department::class)
-        ));
-        $isRestrictedLecturer = !$isSuperAdmin && !$isInstAdmin && empty($scopedDeptIds);
+        $exam = CbtExam::withCount('questions')->findOrFail($id);
+        $this->authorizeExamAccess($exam);
 
-        if ($isRestrictedLecturer) {
-            $isAllocated = \Illuminate\Support\Facades\DB::table('course_allocations')
-                ->where('user_id', $user->id)
-                ->where('course_id', function ($query) use ($id) {
-                    $query->select('course_id')
-                        ->from('cbt_exams')
-                        ->where('id', $id)
-                        ->limit(1);
-                })
-                ->exists();
-            if (!$isAllocated) {
-                abort(403, 'Unauthorized action.');
+        if ($exam->status !== 'active') {
+            $addedQuestions = (int) $exam->questions_count;
+            if ($addedQuestions < (int) $exam->total_questions) {
+                $this->dispatch('notify', [
+                    'type' => 'error',
+                    'message' => "Cannot publish exam: {$addedQuestions} of {$exam->total_questions} required questions have been added.",
+                ]);
+
+                return;
             }
-        } elseif (!empty($scopedDeptIds)) {
-            $exam = CbtExam::find($id);
-            if ($exam) {
-                $course = Course::find($exam->course_id);
-                if ($course && !in_array($course->department_id, $scopedDeptIds)) {
-                    abort(403, 'Unauthorized action.');
-                }
-            }
+            $newStatus = 'active';
+        } else {
+            $newStatus = 'draft';
         }
 
-        $exam = CbtExam::findOrFail($id);
-        $newStatus = $exam->status === 'active' ? 'draft' : 'active';
         $exam->update(['status' => $newStatus]);
 
         $this->dispatch('notify', [
             'type' => 'success',
-            'message' => "Examination status is now " . ucfirst($newStatus),
+            'message' => 'Examination status is now '.ucfirst($newStatus),
         ]);
     }
 
@@ -269,38 +306,8 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
     {
         Gate::authorize('cbt_exams.delete');
 
-        $user = auth()->user();
-        $isSuperAdmin = $user->hasRole('Super Admin');
-        $isInstAdmin = $user->hasRole('Institutional Admin');
-        $scopedDeptIds = array_unique(array_merge(
-            $user->getScopedModelIds('Head of Department (HOD)', Department::class),
-            $user->getScopedModelIds('Academic Secretary', Department::class),
-            $user->getScopedModelIds('Exam Officer', Department::class)
-        ));
-        $isRestrictedLecturer = !$isSuperAdmin && !$isInstAdmin && empty($scopedDeptIds);
-
-        if ($isRestrictedLecturer) {
-            $isAllocated = \Illuminate\Support\Facades\DB::table('course_allocations')
-                ->where('user_id', $user->id)
-                ->where('course_id', function ($query) use ($id) {
-                    $query->select('course_id')
-                        ->from('cbt_exams')
-                        ->where('id', $id)
-                        ->limit(1);
-                })
-                ->exists();
-            if (!$isAllocated) {
-                abort(403, 'Unauthorized action.');
-            }
-        } elseif (!empty($scopedDeptIds)) {
-            $exam = CbtExam::find($id);
-            if ($exam) {
-                $course = Course::find($exam->course_id);
-                if ($course && !in_array($course->department_id, $scopedDeptIds)) {
-                    abort(403, 'Unauthorized action.');
-                }
-            }
-        }
+        $exam = CbtExam::findOrFail($id);
+        $this->authorizeExamAccess($exam);
 
         $this->deletingId = $id;
         $this->showDeleteModal = true;
@@ -332,6 +339,96 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
         }
     }
 
+    public function confirmCapQuestions($id): void
+    {
+        Gate::authorize('cbt_exams.edit');
+
+        $exam = CbtExam::with('course')->findOrFail($id);
+        $this->authorizeExamAccess($exam);
+
+        $questions = CbtQuestion::where('cbt_exam_id', $exam->id)
+            ->orderBy('id')
+            ->get(['id', 'question_text']);
+
+        $totalAdded = $questions->count();
+        $limit = (int) $exam->total_questions;
+
+        if ($totalAdded <= $limit) {
+            $this->dispatch('notify', [
+                'type' => 'info',
+                'message' => 'This examination has no excess questions to remove.',
+            ]);
+
+            return;
+        }
+
+        $this->cappingExamId = $exam->id;
+        $this->cappingExamTitle = ($exam->course?->course_code ? $exam->course->course_code.' - ' : '').$exam->title;
+        $this->cappingTotalAdded = $totalAdded;
+        $this->cappingLimit = $limit;
+        $this->cappingExcessCount = $totalAdded - $limit;
+        $this->cappingFirstKeptText = Str::limit(strip_tags((string) $questions->first()?->question_text), 75);
+        $this->cappingLastKeptText = Str::limit(strip_tags((string) $questions->get($limit - 1)?->question_text), 75);
+        $this->cappingFirstRemovedText = Str::limit(strip_tags((string) $questions->get($limit)?->question_text), 75);
+        $this->showCapModal = true;
+    }
+
+    public function executeCapQuestions(): void
+    {
+        Gate::authorize('cbt_exams.edit');
+
+        if (! $this->cappingExamId) {
+            return;
+        }
+
+        $removedCount = 0;
+        $limit = 0;
+
+        DB::transaction(function () use (&$removedCount, &$limit) {
+            $exam = CbtExam::where('id', $this->cappingExamId)->lockForUpdate()->firstOrFail();
+            $this->authorizeExamAccess($exam);
+
+            $limit = (int) $exam->total_questions;
+            $orderedIds = CbtQuestion::where('cbt_exam_id', $exam->id)
+                ->orderBy('id')
+                ->pluck('id');
+
+            $excessIds = $orderedIds->slice($limit)->values();
+            $removedCount = $excessIds->count();
+
+            if ($removedCount > 0) {
+                CbtOption::whereIn('cbt_question_id', $excessIds)->delete();
+                CbtQuestion::whereIn('id', $excessIds)->delete();
+
+                ActivityLogger::log(
+                    action: 'capped',
+                    module: 'CBT',
+                    description: "Capped CBT Exam {$exam->title}: kept questions 1-{$limit} and removed {$removedCount} excess question(s).",
+                    subject: $exam
+                );
+            }
+        });
+
+        $this->reset([
+            'showCapModal',
+            'cappingExamId',
+            'cappingExamTitle',
+            'cappingTotalAdded',
+            'cappingLimit',
+            'cappingExcessCount',
+            'cappingFirstKeptText',
+            'cappingLastKeptText',
+            'cappingFirstRemovedText',
+        ]);
+
+        $this->dispatch('notify', [
+            'type' => 'success',
+            'message' => $removedCount > 0
+                ? "Kept Question 1 to Question {$limit} and removed {$removedCount} excess question(s)."
+                : 'No excess questions were found to remove.',
+        ]);
+    }
+
     public function with(): array
     {
         $instId = auth()->user()->institution_id;
@@ -348,9 +445,14 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
         return [
             'exams' => CbtExam::where('institution_id', $instId)
                 ->with(['course', 'academicSession', 'semester'])
+                ->withCount('questions')
                 ->when($this->filter_status, fn($q) => $q->where('status', $this->filter_status))
-                ->when($this->search, fn($q) => $q->where('title', 'like', "%{$this->search}%")
-                    ->orWhereHas('course', fn($cq) => $cq->where('course_code', 'like', "%{$this->search}%")))
+                ->when($this->search, function ($q) {
+                    $q->where(function ($sq) {
+                        $sq->where('title', 'like', "%{$this->search}%")
+                            ->orWhereHas('course', fn ($cq) => $cq->where('course_code', 'like', "%{$this->search}%"));
+                    });
+                })
                 ->when($isRestrictedLecturer, function ($q) use ($user) {
                     $q->whereIn('course_id', function ($sub) use ($user) {
                         $sub->select('course_id')
@@ -466,14 +568,20 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
                                 <flux:table.cell class="min-w-[150px]">
                                     <div class="flex flex-col">
                                         <div class="flex items-center justify-between text-xs mb-1">
-                                            <span class="font-mono text-zinc-500">{{ $added }} / {{ $required }}</span>
-                                            <span
-                                                class="text-[10px] {{ $added >= $required ? 'text-green-600' : 'text-orange-600' }} font-bold">
-                                                {{ round($percent) }}%
-                                            </span>
+                                            <span class="font-mono {{ $added > $required ? 'text-red-600 font-bold' : 'text-zinc-500' }}">{{ $added }} / {{ $required }}</span>
+                                            @if ($added > $required)
+                                                <span class="text-[10px] text-red-600 font-bold">
+                                                    +{{ $added - $required }} {{ __('excess') }}
+                                                </span>
+                                            @else
+                                                <span
+                                                    class="text-[10px] {{ $added >= $required ? 'text-green-600' : 'text-orange-600' }} font-bold">
+                                                    {{ round($percent) }}%
+                                                </span>
+                                            @endif
                                         </div>
                                         <div class="h-1.5 w-full bg-zinc-100 dark:bg-zinc-800 rounded-full overflow-hidden">
-                                            <div class="h-full {{ $percent >= 100 ? 'bg-green-500' : 'bg-orange-500' }} transition-all duration-500"
+                                            <div class="h-full {{ $added > $required ? 'bg-red-500' : ($percent >= 100 ? 'bg-green-500' : 'bg-orange-500') }} transition-all duration-500"
                                                 style="width: {{ $percent }}%"></div>
                                         </div>
                                     </div>
@@ -499,8 +607,19 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
                                             <flux:menu.separator />
                                             @can('cbt_exams.edit')
                                                 <flux:menu.item icon="arrow-path" wire:click="toggleStatus({{ $exam->id }})">
-                                                    {{ $exam->status === 'active' ? __('Move to Draft') : __('Publish Exam') }}
+                                                    @if ($exam->status === 'active')
+                                                        {{ __('Move to Draft') }}
+                                                    @elseif ($added < $required)
+                                                        {{ __('Publish Exam') }} ({{ $added }}/{{ $required }} {{ __('Qs') }})
+                                                    @else
+                                                        {{ __('Publish Exam') }}
+                                                    @endif
                                                 </flux:menu.item>
+                                                @if ($added > $required)
+                                                    <flux:menu.item icon="scissors" variant="danger" wire:click="confirmCapQuestions({{ $exam->id }})">
+                                                        {{ __('Cap Excess Questions') }} ({{ $added - $required }})
+                                                    </flux:menu.item>
+                                                @endif
                                             @endcan
                                             @can('cbt_exams.delete')
                                                 <flux:menu.item variant="danger" icon="trash" wire:click="confirmDelete({{ $exam->id }})">
@@ -634,6 +753,57 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
             <div class="flex gap-2 justify-end pt-4 border-t border-zinc-100 dark:border-zinc-800">
                 <flux:button wire:click="showDeleteModal = false">{{ __('Cancel') }}</flux:button>
                 <flux:button variant="danger" wire:click="executeDelete">{{ __('Permanently Delete') }}</flux:button>
+            </div>
+        </div>
+    </flux:modal>
+
+    <flux:modal wire:model="showCapModal" class="w-full max-w-lg">
+        <div class="space-y-5">
+            <div class="flex items-start gap-4">
+                <div class="size-12 rounded-2xl bg-amber-50 dark:bg-amber-900/30 flex items-center justify-center flex-shrink-0">
+                    <flux:icon icon="scissors" class="size-6 text-amber-600" />
+                </div>
+                <div>
+                    <flux:heading size="lg">{{ __('Cap Excess Questions?') }}</flux:heading>
+                    <flux:subheading class="mt-1">
+                        {{ $cappingExamTitle }}
+                    </flux:subheading>
+                </div>
+            </div>
+
+            <div class="p-4 rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-3 text-sm">
+                <p class="text-zinc-700 dark:text-zinc-300">
+                    {{ __('This examination currently has') }} <strong>{{ $cappingTotalAdded }}</strong> {{ __('questions, exceeding its configured limit of') }} <strong>{{ $cappingLimit }}</strong>.
+                </p>
+
+                <div class="p-3 rounded-lg bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-900 space-y-1">
+                    <div class="font-bold text-green-800 dark:text-green-300">
+                        {{ __('Kept:') }} {{ __('Question 1 to Question') }} {{ $cappingLimit }} ({{ $cappingLimit }} {{ __('questions') }})
+                    </div>
+                    @if ($cappingFirstKeptText)
+                        <div class="text-xs text-green-700 dark:text-green-400"><strong>Q1:</strong> {{ $cappingFirstKeptText }}</div>
+                    @endif
+                    @if ($cappingLastKeptText && $cappingLimit > 1)
+                        <div class="text-xs text-green-700 dark:text-green-400"><strong>Q{{ $cappingLimit }}:</strong> {{ $cappingLastKeptText }}</div>
+                    @endif
+                </div>
+
+                <div class="p-3 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 space-y-1">
+                    <div class="font-bold text-red-800 dark:text-red-300">
+                        {{ __('Removed:') }} {{ __('Question') }} {{ $cappingLimit + 1 }} {{ __('to Question') }} {{ $cappingTotalAdded }} ({{ $cappingExcessCount }} {{ __('excess questions') }})
+                    </div>
+                    @if ($cappingFirstRemovedText)
+                        <div class="text-xs text-red-700 dark:text-red-400"><strong>{{ __('Starts removing at Q') }}{{ $cappingLimit + 1 }}:</strong> {{ $cappingFirstRemovedText }}</div>
+                    @endif
+                    <div class="text-xs text-red-600 dark:text-red-400">
+                        {{ __('All excess questions and their options will be permanently deleted.') }}
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex gap-2 justify-end pt-3 border-t border-zinc-100 dark:border-zinc-800">
+                <flux:button wire:click="$set('showCapModal', false)">{{ __('Cancel') }}</flux:button>
+                <flux:button variant="danger" wire:click="executeCapQuestions">{{ __('Cap & Remove Excess') }}</flux:button>
             </div>
         </div>
     </flux:modal>

@@ -45,6 +45,11 @@ function ensure_sync_schema(PDO $pdo)
             UNIQUE KEY `exam_user_unique` (`exam_id`, `user_id`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
     ');
+
+    $colStmt = $pdo->query("SHOW COLUMNS FROM `users` LIKE 'session'");
+    if (! $colStmt->fetch()) {
+        $pdo->exec('ALTER TABLE `users` ADD COLUMN `session` varchar(25) DEFAULT NULL AFTER `semester`');
+    }
 }
 
 function log_sync($type, $status, $message, $details = null)
@@ -157,7 +162,7 @@ function process_manifest($data, $pdo)
     // 1. Sync Exam Header
     $stmt = $pdo->prepare("INSERT INTO exams (cms_uuid, code, title, time_allowed, number_of_questions, status, open, session, semester, level, dept, description, date) 
                           VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, 'Sync from CMS', ?) 
-                          ON DUPLICATE KEY UPDATE title=VALUES(title), code=VALUES(code), time_allowed=VALUES(time_allowed), date=VALUES(date), level=VALUES(level), dept=VALUES(dept), number_of_questions=VALUES(number_of_questions)");
+                          ON DUPLICATE KEY UPDATE title=VALUES(title), code=VALUES(code), time_allowed=VALUES(time_allowed), date=VALUES(date), session=VALUES(session), semester=VALUES(semester), level=VALUES(level), dept=VALUES(dept), number_of_questions=VALUES(number_of_questions)");
     $stmt->execute([
         $exam['uuid'],
         substr($exam['course_code'] ?? $exam['uuid'], 0, 11),  // code is varchar(11)
@@ -203,9 +208,11 @@ function process_manifest($data, $pdo)
 
     // 3. Sync Students & Per-Exam Eligibility
     $examSemester = $exam['semester'] ?? 'First';
-    $stmtCheck = $pdo->prepare('SELECT user_id FROM users WHERE username = ? AND semester = ?');
-    $stmtInsert = $pdo->prepare("INSERT INTO users (username, fullname, password, dept, level, role, semester) VALUES (?, ?, ?, ?, ?, 'student', ?)");
-    $stmtUpdate = $pdo->prepare('UPDATE users SET fullname = ?, password = ?, dept = ?, level = ? WHERE user_id = ?');
+    $examSession = $exam['session'] ?? '2025/2026';
+    $stmtCheckWithSession = $pdo->prepare('SELECT user_id FROM users WHERE username = ? AND semester = ? AND session = ?');
+    $stmtCheckLegacy = $pdo->prepare('SELECT user_id FROM users WHERE username = ? AND semester = ? AND session IS NULL');
+    $stmtInsert = $pdo->prepare("INSERT INTO users (username, fullname, password, dept, level, role, semester, session) VALUES (?, ?, ?, ?, ?, 'student', ?, ?)");
+    $stmtUpdate = $pdo->prepare('UPDATE users SET fullname = ?, password = ?, dept = ?, level = ?, session = ? WHERE user_id = ?');
     $pdo->prepare('DELETE FROM exam_students WHERE exam_id = ?')->execute([$localExamId]);
     $stmtEligible = $pdo->prepare('INSERT IGNORE INTO exam_students (exam_id, user_id) VALUES (?, ?)');
 
@@ -213,14 +220,19 @@ function process_manifest($data, $pdo)
         $studentDept = $s['program_id'] ?? ($exam['dept'] ?? 1);
         $studentLevel = $s['level'] ?? ($exam['level'] ?? '100');
 
-        $stmtCheck->execute([$s['matric_no'], $examSemester]);
-        $localUserId = $stmtCheck->fetchColumn();
+        $stmtCheckWithSession->execute([$s['matric_no'], $examSemester, $examSession]);
+        $localUserId = $stmtCheckWithSession->fetchColumn();
+
+        if (! $localUserId) {
+            $stmtCheckLegacy->execute([$s['matric_no'], $examSemester]);
+            $localUserId = $stmtCheckLegacy->fetchColumn();
+        }
 
         if ($localUserId) {
             $localUserId = (int) $localUserId;
-            $stmtUpdate->execute([$s['name'], $s['pin'], $studentDept, $studentLevel, $localUserId]);
+            $stmtUpdate->execute([$s['name'], $s['pin'], $studentDept, $studentLevel, $examSession, $localUserId]);
         } else {
-            $stmtInsert->execute([$s['matric_no'], $s['name'], $s['pin'], $studentDept, $studentLevel, $examSemester]);
+            $stmtInsert->execute([$s['matric_no'], $s['name'], $s['pin'], $studentDept, $studentLevel, $examSemester, $examSession]);
             $localUserId = (int) $pdo->lastInsertId();
         }
 
@@ -312,4 +324,62 @@ function push_results()
         'count' => $pushed_count,
         'errors' => $errors,
     ];
+}
+
+function purge_local_cbt_data($scope = 'all', $clearProgramsAndLogs = false)
+{
+    global $pdo;
+    ensure_sync_schema($pdo);
+
+    $scope = $scope === 'students_only' ? 'students_only' : 'all';
+
+    try {
+        $pdo->beginTransaction();
+
+        $deleted = [];
+        $deleted['answers'] = $pdo->exec('DELETE FROM answers');
+        $deleted['sessions'] = $pdo->exec('DELETE FROM exam_session');
+        $deleted['exam_students'] = $pdo->exec('DELETE FROM exam_students');
+
+        if ($scope === 'all') {
+            $deleted['questions'] = $pdo->exec('DELETE FROM question');
+            $deleted['exams'] = $pdo->exec('DELETE FROM exams');
+        }
+
+        $deleted['students'] = $pdo->exec("DELETE FROM users WHERE role != 'admin'");
+
+        if ($clearProgramsAndLogs) {
+            $deleted['programs'] = $pdo->exec('DELETE FROM dept');
+            $deleted['logs'] = $pdo->exec('DELETE FROM sync_logs');
+        }
+
+        $pdo->commit();
+
+        $summary = $scope === 'all'
+            ? 'Master Purge completed (all students, exams, questions, and sessions removed; admin accounts preserved).'
+            : 'Student Purge completed (all student records, sessions, and answers removed; exams and admins preserved).';
+
+        log_sync('purge', 'success', $summary, $deleted);
+
+        return [
+            'success' => true,
+            'message' => $summary,
+            'deleted' => $deleted,
+        ];
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+
+        $msg = 'Purge failed: '.$e->getMessage();
+        try {
+            log_sync('purge', 'fail', $msg);
+        } catch (Throwable $ignored) {
+        }
+
+        return [
+            'success' => false,
+            'message' => $msg,
+        ];
+    }
 }

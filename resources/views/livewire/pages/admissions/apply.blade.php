@@ -191,15 +191,6 @@
                                                 <span class="text-xs uppercase tracking-wider font-semibold text-zinc-400 dark:text-zinc-500">{{ __('Form Fee') }}</span>
                                                 <span class="text-2xl font-bold text-zinc-900 dark:text-white">₦{{ number_format($form->amount, 2) }}</span>
                                             </div>
-                                            @if($form->invoice)
-                                                <div class="mt-2 flex items-center justify-between gap-2 text-xs text-zinc-500 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-800/60 px-2.5 py-1.5 rounded-lg border border-zinc-100 dark:border-zinc-700/60">
-                                                    <span class="inline-flex items-center gap-1">
-                                                        <flux:icon.receipt-percent class="size-3.5 text-accent-content" />
-                                                        <span>{{ __('Reg. Fee:') }}</span>
-                                                    </span>
-                                                    <strong class="text-zinc-800 dark:text-zinc-200">₦{{ number_format($form->invoice->total_amount, 2) }}</strong>
-                                                </div>
-                                            @endif
                                         </div>
                                     </div>
 

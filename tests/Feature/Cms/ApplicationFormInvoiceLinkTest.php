@@ -176,7 +176,7 @@ it('prioritizes application form linked invoice when admitting an applicant', fu
     expect($studentInvoice->total_amount)->toEqual(60000);
 });
 
-it('renders application forms on /apply route with linked registration fee', function (): void {
+it('renders application forms on /apply route without showing linked registration fee before purchase', function (): void {
     $institution = Institution::factory()->create([
         'is_admission_open' => true,
         'admission_start_date' => now()->subDay(),
@@ -209,6 +209,6 @@ it('renders application forms on /apply route with linked registration fee', fun
     Livewire::test(Apply::class)
         ->assertSee('Public Degree Form', false)
         ->assertSee('12,000.00', false)
-        ->assertSee('Reg. Fee:', false)
-        ->assertSee('40,000.00', false);
+        ->assertDontSee('Reg. Fee:', false)
+        ->assertDontSee('40,000.00', false);
 });

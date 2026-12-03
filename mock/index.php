@@ -7,61 +7,130 @@ $exams = $pdo->prepare('
     FROM exams e
     LEFT JOIN dept d ON e.dept = d.id
     WHERE e.status = 0
+    ORDER BY e.session DESC, e.level ASC, e.code ASC
 ');
 $exams->execute();
 $exams = $exams->fetchAll();
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $username = $_POST['username'];
-    $password = strtoupper($_POST['password']);
-    $exam = $_POST['exam'];
+function resolve_exam_user(PDO $pdo, array $passwordMatches, array $exam): ?array
+{
+    $examId = (int) $exam['id'];
+    $examSemester = strtolower(trim((string) ($exam['semester'] ?? '')));
+    $examSession = trim((string) ($exam['session'] ?? ''));
 
-    // Determine chosen exam and its semester
-    $examSemester = 'First';
-    $user_exam = null;
-    if ($exam != '') {
-        $stmt = $pdo->prepare('SELECT * FROM exams WHERE id = ?');
-        $stmt->execute([$exam]);
-        $user_exam = $stmt->fetch();
-        if ($user_exam) {
-            $examSemester = $user_exam['semester'] ?? 'First';
+    $scoreCandidate = static function (array $candidate) use ($examSemester, $examSession): int {
+        $score = 0;
+        if ($examSemester !== '' && strtolower(trim((string) ($candidate['semester'] ?? ''))) === $examSemester) {
+            $score += 2;
+        }
+        if ($examSession !== '' && trim((string) ($candidate['session'] ?? '')) === $examSession) {
+            $score += 1;
+        }
+
+        return $score;
+    };
+
+    $byId = [];
+    foreach ($passwordMatches as $candidate) {
+        $byId[(int) $candidate['user_id']] = $candidate;
+    }
+    $ids = array_keys($byId);
+    if (empty($ids)) {
+        return null;
+    }
+
+    $placeholders = implode(',', array_fill(0, count($ids), '?'));
+
+    if (! empty($exam['cms_uuid'])) {
+        // Prefer a matching record that already has an active/existing session for this exam
+        $sessionStmt = $pdo->prepare("SELECT user_id FROM exam_session WHERE exam = ? AND user_id IN ($placeholders) ORDER BY attempt_number DESC LIMIT 1");
+        $sessionStmt->execute(array_merge([$examId], $ids));
+        $existingUserId = $sessionStmt->fetchColumn();
+        if ($existingUserId && isset($byId[(int) $existingUserId])) {
+            return $byId[(int) $existingUserId];
+        }
+
+        // Otherwise choose among records registered for this exam, prioritizing matching semester/session
+        $eligStmt = $pdo->prepare("SELECT user_id FROM exam_students WHERE exam_id = ? AND user_id IN ($placeholders)");
+        $eligStmt->execute(array_merge([$examId], $ids));
+        $eligibleIds = $eligStmt->fetchAll(PDO::FETCH_COLUMN);
+
+        $bestCandidate = null;
+        $bestScore = -1;
+        foreach ($eligibleIds as $eligibleId) {
+            $candidate = $byId[(int) $eligibleId] ?? null;
+            if (! $candidate) {
+                continue;
+            }
+            $score = $scoreCandidate($candidate);
+            if ($score > $bestScore) {
+                $bestScore = $score;
+                $bestCandidate = $candidate;
+            }
+        }
+
+        return $bestCandidate;
+    }
+
+    // Local-only exam: match level and dept, prioritizing matching semester/session
+    $bestCandidate = null;
+    $bestScore = -1;
+    foreach ($passwordMatches as $candidate) {
+        if ($candidate['level'] != $exam['level'] || $candidate['dept'] != $exam['dept']) {
+            continue;
+        }
+        $score = $scoreCandidate($candidate);
+        if ($score > $bestScore) {
+            $bestScore = $score;
+            $bestCandidate = $candidate;
         }
     }
 
-    // Check if user exists (scope by semester for students, globally for admin)
-    $stmt = $pdo->prepare('SELECT * FROM users WHERE username = ? AND (semester = ? OR role = \'admin\')');
-    $stmt->execute([$username, $examSemester]);
-    $user = $stmt->fetch();
+    return $bestCandidate;
+}
 
-    if ($user && $password == $user['password']) {
-        $_SESSION['user_id'] = $user['user_id'];
-        $_SESSION['username'] = $user['username'];
-        $_SESSION['fullname'] = $user['fullname'];
-        $_SESSION['role'] = $user['role'] ?? 'student';
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $username = trim($_POST['username'] ?? '');
+    $rawPassword = trim($_POST['password'] ?? '');
+    $password = strtoupper($rawPassword);
+    $exam = $_POST['exam'] ?? '';
 
-        if ($_SESSION['role'] === 'admin') {
-            // header("Location: admin_dashboard.php");
-            // exit();
+    $user_exam = null;
+    if ($exam !== '') {
+        $stmt = $pdo->prepare('SELECT * FROM exams WHERE id = ?');
+        $stmt->execute([$exam]);
+        $user_exam = $stmt->fetch(PDO::FETCH_ASSOC);
+    }
+
+    // Fetch all records for this admission number (a student can have records across sessions/semesters)
+    $stmt = $pdo->prepare('SELECT * FROM users WHERE UPPER(TRIM(username)) = UPPER(?)');
+    $stmt->execute([$username]);
+    $candidateUsers = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+    $passwordMatches = [];
+    foreach ($candidateUsers as $candidate) {
+        $storedPassword = trim((string) ($candidate['password'] ?? ''));
+        $isAdmin = ($candidate['role'] ?? 'student') === 'admin';
+        if ($password === strtoupper($storedPassword) || ($isAdmin && $rawPassword === $storedPassword)) {
+            $passwordMatches[] = $candidate;
         }
+    }
 
-        if ($exam != '' && $user_exam) {
-            $isEligible = false;
+    if (! empty($passwordMatches)) {
+        if ($exam !== '' && $user_exam) {
+            $user = resolve_exam_user($pdo, $passwordMatches, $user_exam);
 
-            if (! empty($user_exam['cms_uuid'])) {
-                $eligStmt = $pdo->prepare('SELECT 1 FROM exam_students WHERE exam_id = ? AND user_id = ? LIMIT 1');
-                $eligStmt->execute([$user_exam['id'], $user['user_id']]);
-                $isEligible = (bool) $eligStmt->fetchColumn();
-            } else {
-                $isEligible = ($user['level'] == $user_exam['level'] && $user['dept'] == $user_exam['dept']);
-            }
-
-            if ($isEligible) {
+            if ($user) {
+                $_SESSION['user_id'] = $user['user_id'];
+                $_SESSION['username'] = $user['username'];
+                $_SESSION['fullname'] = $user['fullname'];
+                $_SESSION['role'] = $user['role'] ?? 'student';
                 $_SESSION['exam_id'] = $exam;
                 $_SESSION['dept_id'] = $user['dept'];
                 header('Location: instruction.php');
                 exit();
             } else {
-                $error = 'Exam selection is invalid for your level/department or registration.';
+                $error = 'Your password does not match this examination\'s session/semester, or you are not registered for this exam.';
             }
         } else {
             $error = 'Please select an exam.';
@@ -322,9 +391,14 @@ if (isset($_GET['error'])) {
                         <?php
                         foreach ($exams as $exam) {
                             $deptCode = $exam['dept_code'] ?: 'GEN';
+                            $termParts = array_filter([
+                                trim((string) ($exam['session'] ?? '')),
+                                trim((string) ($exam['semester'] ?? '')),
+                            ]);
+                            $termSuffix = ! empty($termParts) ? ' ['.implode(' · ', $termParts).']' : '';
                             ?>
                             <option value='<?php echo $exam['id']; ?>'>
-                                <?php echo htmlspecialchars($exam['level'].' : '.$deptCode.' - '.$exam['code'].' - '.$exam['title']); ?>
+                                <?php echo htmlspecialchars($exam['level'].' : '.$deptCode.' - '.$exam['code'].' - '.$exam['title'].$termSuffix); ?>
                             </option>
                             <?php
                         }

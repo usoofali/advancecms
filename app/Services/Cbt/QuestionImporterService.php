@@ -30,12 +30,29 @@ class QuestionImporterService
         }
 
         $count = 0;
+        $skippedOverLimit = 0;
         $errors = [];
         $rowNumber = 1;
+        $remainingSlots = max(0, (int) $exam->total_questions - $exam->questions()->count());
 
-        DB::transaction(function () use ($handle, $exam, &$count, &$errors, &$rowNumber) {
+        if ($remainingSlots === 0) {
+            fclose($handle);
+
+            return [
+                'success' => false,
+                'message' => "Question bank is already full ({$exam->total_questions}/{$exam->total_questions}).",
+            ];
+        }
+
+        DB::transaction(function () use ($handle, $exam, &$count, &$skippedOverLimit, &$errors, &$rowNumber, $remainingSlots) {
             while (($data = fgetcsv($handle)) !== false) {
                 $rowNumber++;
+
+                if ($count >= $remainingSlots) {
+                    $skippedOverLimit++;
+
+                    continue;
+                }
 
                 // Map data to named keys (assuming order: question, o1, o2, o3, o4, correct, marks, media)
                 $row = [
@@ -84,9 +101,14 @@ class QuestionImporterService
 
         fclose($handle);
 
+        if ($skippedOverLimit > 0) {
+            $errors[] = "Reached exam limit of {$exam->total_questions} questions; {$skippedOverLimit} extra row(s) were skipped.";
+        }
+
         return [
             'success' => true,
             'count' => $count,
+            'skipped_limit' => $skippedOverLimit,
             'errors' => $errors,
         ];
     }

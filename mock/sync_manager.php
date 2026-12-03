@@ -7,9 +7,20 @@ $message = '';
 $messageType = 'info';
 
 if (isset($_GET['action'])) {
-    if ($_GET['action'] === 'pull') {
+    if ($_GET['action'] === 'sync_programs') {
+        $result = sync_programs();
+        $message = $result['success'] ? "Successfully synced {$result['count']} programs from CMS." : $result['message'];
+        $messageType = $result['success'] ? 'success' : 'danger';
+    } elseif ($_GET['action'] === 'pull') {
         $result = pull_exams();
-        $message = $result['success'] ? "Successfully pulled {$result['count']} exams from CMS." : $result['message'];
+        if ($result['success']) {
+            $message = "Successfully pulled {$result['count']} exams and synced {$result['programs_synced']} programs from CMS.";
+            if (! empty($result['programs_warning'])) {
+                $message .= ' Note: '.$result['programs_warning'];
+            }
+        } else {
+            $message = $result['message'];
+        }
         $messageType = $result['success'] ? 'success' : 'danger';
     } elseif ($_GET['action'] === 'push') {
         $result = push_results();
@@ -39,6 +50,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_config'])) {
 }
 
 // Fetch Sync Stats
+$synced_programs = $pdo->query('SELECT COUNT(*) FROM dept')->fetchColumn();
 $cms_exams = $pdo->query('SELECT COUNT(*) FROM exams WHERE cms_uuid IS NOT NULL')->fetchColumn();
 $local_only = $pdo->query('SELECT COUNT(*) FROM exams WHERE cms_uuid IS NULL')->fetchColumn();
 $pending_results = $pdo->query('SELECT COUNT(*) FROM exam_session s JOIN exams e ON s.exam = e.id WHERE e.cms_uuid IS NOT NULL AND s.is_synced = 0 AND s.submit_status = 1')->fetchColumn();
@@ -78,7 +90,22 @@ require 'admin_layout.php';
 <?php } ?>
 
 <div class="row g-4 mb-5">
-    <div class="col-md-6">
+    <div class="col-md-4">
+        <div class="glass-card h-100 border-0 shadow-sm p-4 text-center">
+            <div class="bg-info text-white p-4 rounded-4 d-inline-block mb-4 shadow-lg">
+                <svg width="40" height="40" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4"></path></svg>
+            </div>
+            <h4 class="fw-800">Sync Programs</h4>
+            <p class="text-muted mb-4 small">Fetch active programs and acronyms from the central CMS into the local department list.</p>
+            <div class="d-flex justify-content-between text-start mb-4 p-3 bg-light rounded-3">
+                <span class="text-muted">Synced Programs</span>
+                <span class="fw-bold text-info"><?php echo $synced_programs; ?></span>
+            </div>
+            <a href="?action=sync_programs" id="programs-btn" class="btn btn-info text-white w-100 py-3 rounded-3 fw-bold">Sync Programs from CMS</a>
+        </div>
+    </div>
+
+    <div class="col-md-4">
         <div class="glass-card h-100 border-0 shadow-sm p-4 text-center">
             <div class="bg-primary text-white p-4 rounded-4 d-inline-block mb-4 shadow-lg">
                 <svg width="40" height="40" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 14l-7 7m0 0l-7-7m7 7V3"></path></svg>
@@ -93,7 +120,7 @@ require 'admin_layout.php';
         </div>
     </div>
     
-    <div class="col-md-6">
+    <div class="col-md-4">
         <div class="glass-card h-100 border-0 shadow-sm p-4 text-center">
             <div class="bg-success text-white p-4 rounded-4 d-inline-block mb-4 shadow-lg">
                 <svg width="40" height="40" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M5 10l7-7m0 0l7 7m-7-7v18"></path></svg>
@@ -235,6 +262,19 @@ $hasToken = ! empty($config['api_token']);
 </div>
 
 <script>
+    document.getElementById('programs-btn').addEventListener('click', function(e) {
+        e.preventDefault();
+        Swal.fire({
+            title: 'Syncing Programs...',
+            text: 'Fetching active programs and acronyms from the CMS. Please wait.',
+            allowOutsideClick: false,
+            didOpen: () => {
+                Swal.showLoading();
+            }
+        });
+        window.location.href = this.href;
+    });
+
     document.getElementById('pull-btn').addEventListener('click', function(e) {
         e.preventDefault();
         Swal.fire({

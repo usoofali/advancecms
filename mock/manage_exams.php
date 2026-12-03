@@ -21,13 +21,9 @@ if (isset($_GET['delete']) && isset($_GET['id'])) {
 
 $exams = $pdo->query('SELECT * FROM exams ORDER BY status ASC')->fetchAll();
 
-// Mapping for Departments
-$dept_map = [
-    '1' => 'CHEW',
-    '2' => 'HIM',
-    '3' => 'MLT',
-    '4' => 'PT',
-];
+// Mapping for Departments / Programs
+$dept_rows = $pdo->query('SELECT id, code FROM dept ORDER BY code ASC')->fetchAll(PDO::FETCH_ASSOC);
+$dept_map = array_column($dept_rows, 'code', 'id');
 
 // Now include the layout (HTML starts here)
 require 'admin_layout.php';

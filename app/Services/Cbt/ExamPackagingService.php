@@ -4,17 +4,76 @@ namespace App\Services\Cbt;
 
 use App\Models\CbtExam;
 use App\Models\CourseRegistration;
+use App\Models\Program;
 use App\Models\StudentCbtProfile;
 use ZipArchive;
 
 class ExamPackagingService
 {
     /**
+     * Resolve a concise uppercase acronym for a program.
+     */
+    public function resolveProgramAcronym(Program $program): string
+    {
+        $acronym = trim((string) $program->acronym);
+        if ($acronym !== '') {
+            return strtoupper(substr($acronym, 0, 20));
+        }
+
+        $words = preg_split('/\s+/', trim($program->name)) ?: [];
+        $initials = '';
+        foreach ($words as $word) {
+            if ($word !== '') {
+                $initials .= strtoupper($word[0]);
+            }
+        }
+
+        if ($initials !== '') {
+            return substr($initials, 0, 20);
+        }
+
+        return strtoupper(substr(preg_replace('/\s+/', '', $program->name), 0, 10));
+    }
+
+    /**
+     * Resolve the canonical program for an exam's course.
+     */
+    private function resolveExamProgram(CbtExam $exam): ?Program
+    {
+        $course = $exam->course;
+
+        if (! $course) {
+            return null;
+        }
+
+        if ($course->program) {
+            return $course->program;
+        }
+
+        $pivotProgram = $course->programs->first();
+        if ($pivotProgram) {
+            return $pivotProgram;
+        }
+
+        if ($course->department_id) {
+            return Program::query()
+                ->where('institution_id', $exam->institution_id)
+                ->where('department_id', $course->department_id)
+                ->where('status', 'active')
+                ->orderBy('id')
+                ->first();
+        }
+
+        return null;
+    }
+
+    /**
      * Create a secure ZIP package for an exam.
      */
     public function createPackage(CbtExam $exam, ?array $studentIds = null): array
     {
-        $exam->load(['questions.options', 'academicSession', 'semester', 'institution', 'course']);
+        $exam->load(['questions.options', 'academicSession', 'semester', 'institution', 'course.program', 'course.programs']);
+        $program = $this->resolveExamProgram($exam);
 
         // 1. Prepare JSON Data
         $data = [
@@ -24,7 +83,12 @@ class ExamPackagingService
                 'title' => $exam->course->title,
                 'course_code' => $exam->course->course_code,
                 'level' => $exam->course->level,
-                'dept' => $exam->course->department_id,
+                'dept' => $program?->id ?? $exam->course->program_id ?? $exam->course->department_id,
+                'program' => $program ? [
+                    'id' => $program->id,
+                    'name' => $program->name,
+                    'acronym' => $this->resolveProgramAcronym($program),
+                ] : null,
                 'session' => $exam->academicSession->name,
                 'semester' => $exam->semester->name,
                 'exam_date' => $exam->exam_date?->format('Y-m-d'),
@@ -126,6 +190,8 @@ class ExamPackagingService
                     'matric_no' => $student->matric_number,
                     'name' => $student->full_name,
                     'pin' => $profile->cbt_pin,
+                    'program_id' => $student->program_id,
+                    'level' => (string) ($reg->level ?? $student->entry_level ?? $exam->course->level ?? '100'),
                 ];
             })
             ->toArray();

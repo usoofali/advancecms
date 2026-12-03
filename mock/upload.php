@@ -64,6 +64,9 @@ if (isset($_POST['upload'])) {
     }
 }
 
+// Fetch synced programs / departments
+$departments = $pdo->query('SELECT id, name, code FROM dept ORDER BY code ASC')->fetchAll(PDO::FETCH_ASSOC);
+
 // Include Layout
 require 'admin_layout.php';
 
@@ -100,10 +103,9 @@ if ($upload_error) {
             <select name="dept" id="dept" required class="form-select border-0 shadow-sm py-2"
                 style="border-radius: 12px;">
                 <option value=''>Select Program</option>
-                <option value='1'>CHEW</option>
-                <option value='2'>HIM</option>
-                <option value='3'>MLT</option>
-                <option value='4'>PT</option>
+                <?php foreach ($departments as $dept) { ?>
+                    <option value="<?php echo (int) $dept['id']; ?>"><?php echo htmlspecialchars($dept['code'].' - '.$dept['name']); ?></option>
+                <?php } ?>
             </select>
         </div>
 

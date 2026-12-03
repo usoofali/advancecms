@@ -34,6 +34,19 @@ function cms_api_call($endpoint, $method = 'GET', $data = null)
     ];
 }
 
+function ensure_sync_schema(PDO $pdo)
+{
+    $pdo->exec('
+        CREATE TABLE IF NOT EXISTS `exam_students` (
+            `id` int(11) NOT NULL AUTO_INCREMENT,
+            `exam_id` int(11) NOT NULL,
+            `user_id` int(11) NOT NULL,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `exam_user_unique` (`exam_id`, `user_id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+    ');
+}
+
 function log_sync($type, $status, $message, $details = null)
 {
     global $pdo;
@@ -41,9 +54,49 @@ function log_sync($type, $status, $message, $details = null)
     $stmt->execute([$type, $status, $message, $details ? json_encode($details) : null]);
 }
 
+function sync_programs()
+{
+    global $pdo;
+    ensure_sync_schema($pdo);
+
+    $response = cms_api_call('v1/cbt/programs');
+
+    if ($response['code'] !== 200 || ! is_array($response['body'])) {
+        $msg = 'Failed to pull programs from CMS: '.($response['body']['message'] ?? 'Unknown Error');
+        log_sync('programs', 'fail', $msg);
+
+        return ['success' => false, 'message' => $msg];
+    }
+
+    $programs = $response['body'];
+    $stmt = $pdo->prepare('INSERT INTO dept (id, name, code) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name), code = VALUES(code)');
+    $count = 0;
+
+    foreach ($programs as $program) {
+        if (empty($program['id']) || empty($program['name'])) {
+            continue;
+        }
+
+        $code = strtoupper(substr((string) ($program['acronym'] ?? $program['code'] ?? $program['name']), 0, 20));
+        $stmt->execute([
+            (int) $program['id'],
+            substr((string) $program['name'], 0, 120),
+            $code,
+        ]);
+        $count++;
+    }
+
+    log_sync('programs', 'success', "Successfully synced $count programs from CMS.");
+
+    return ['success' => true, 'count' => $count];
+}
+
 function pull_exams()
 {
     global $pdo;
+    ensure_sync_schema($pdo);
+
+    $programSync = sync_programs();
     $response = cms_api_call('v1/cbt/exams');
 
     if ($response['code'] !== 200) {
@@ -78,13 +131,30 @@ function pull_exams()
 
     log_sync('pull', 'success', "Successfully pulled $count exam packages.", ['exams' => $exam_list]);
 
-    return ['success' => true, 'count' => $count];
+    return [
+        'success' => true,
+        'count' => $count,
+        'programs_synced' => $programSync['count'] ?? 0,
+        'programs_warning' => $programSync['success'] ? null : ($programSync['message'] ?? null),
+    ];
 }
 
 function process_manifest($data, $pdo)
 {
-    // 1. Sync Exam Header
+    ensure_sync_schema($pdo);
+
+    // 0. Ensure Exam Program exists in dept
     $exam = $data['exam'];
+    if (! empty($exam['program']['id']) && ! empty($exam['program']['name'])) {
+        $progStmt = $pdo->prepare('INSERT INTO dept (id, name, code) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name), code = VALUES(code)');
+        $progStmt->execute([
+            (int) $exam['program']['id'],
+            substr((string) $exam['program']['name'], 0, 120),
+            strtoupper(substr((string) ($exam['program']['acronym'] ?? $exam['program']['name']), 0, 20)),
+        ]);
+    }
+
+    // 1. Sync Exam Header
     $stmt = $pdo->prepare("INSERT INTO exams (cms_uuid, code, title, time_allowed, number_of_questions, status, open, session, semester, level, dept, description, date) 
                           VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, 'Sync from CMS', ?) 
                           ON DUPLICATE KEY UPDATE title=VALUES(title), code=VALUES(code), time_allowed=VALUES(time_allowed), date=VALUES(date), level=VALUES(level), dept=VALUES(dept), number_of_questions=VALUES(number_of_questions)");
@@ -101,7 +171,9 @@ function process_manifest($data, $pdo)
         $exam['exam_date'] ?? null,
     ]);
 
-    $localExamId = $pdo->query("SELECT id FROM exams WHERE cms_uuid='{$exam['uuid']}'")->fetchColumn();
+    $stmtExamId = $pdo->prepare('SELECT id FROM exams WHERE cms_uuid = ?');
+    $stmtExamId->execute([$exam['uuid']]);
+    $localExamId = (int) $stmtExamId->fetchColumn();
 
     // 2. Sync Questions
     // Clear existing questions for this exam to prevent duplication
@@ -129,19 +201,30 @@ function process_manifest($data, $pdo)
         ]);
     }
 
-    // 3. Sync Students
+    // 3. Sync Students & Per-Exam Eligibility
     $examSemester = $exam['semester'] ?? 'First';
     $stmtCheck = $pdo->prepare('SELECT user_id FROM users WHERE username = ? AND semester = ?');
     $stmtInsert = $pdo->prepare("INSERT INTO users (username, fullname, password, dept, level, role, semester) VALUES (?, ?, ?, ?, ?, 'student', ?)");
-    $stmtUpdate = $pdo->prepare('UPDATE users SET fullname = ?, password = ?, dept = ?, level = ? WHERE username = ? AND semester = ?');
+    $stmtUpdate = $pdo->prepare('UPDATE users SET fullname = ?, password = ?, dept = ?, level = ? WHERE user_id = ?');
+    $pdo->prepare('DELETE FROM exam_students WHERE exam_id = ?')->execute([$localExamId]);
+    $stmtEligible = $pdo->prepare('INSERT IGNORE INTO exam_students (exam_id, user_id) VALUES (?, ?)');
 
     foreach ($data['students'] as $s) {
+        $studentDept = $s['program_id'] ?? ($exam['dept'] ?? 1);
+        $studentLevel = $s['level'] ?? ($exam['level'] ?? '100');
+
         $stmtCheck->execute([$s['matric_no'], $examSemester]);
-        if ($stmtCheck->fetchColumn()) {
-            $stmtUpdate->execute([$s['name'], $s['pin'], $exam['dept'] ?? 1, $exam['level'] ?? '100', $s['matric_no'], $examSemester]);
+        $localUserId = $stmtCheck->fetchColumn();
+
+        if ($localUserId) {
+            $localUserId = (int) $localUserId;
+            $stmtUpdate->execute([$s['name'], $s['pin'], $studentDept, $studentLevel, $localUserId]);
         } else {
-            $stmtInsert->execute([$s['matric_no'], $s['name'], $s['pin'], $exam['dept'] ?? 1, $exam['level'] ?? '100', $examSemester]);
+            $stmtInsert->execute([$s['matric_no'], $s['name'], $s['pin'], $studentDept, $studentLevel, $examSemester]);
+            $localUserId = (int) $pdo->lastInsertId();
         }
+
+        $stmtEligible->execute([$localExamId, $localUserId]);
     }
 }
 

@@ -16,6 +16,7 @@ Route::middleware('auth:sanctum')->group(function () {
     });
 
     Route::prefix('v1/cbt')->group(function () {
+        Route::get('/programs', [CbtSyncController::class, 'programs']);
         Route::get('/exams', [CbtSyncController::class, 'index']);
         Route::get('/package/{uuid}', [CbtSyncController::class, 'downloadPackage']);
         Route::post('/results', [CbtSyncController::class, 'ingestResults']);

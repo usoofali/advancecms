@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\CbtExam;
+use App\Models\Program;
 use App\Services\Cbt\CbtResultIngestionService;
 use App\Services\Cbt\ExamPackagingService;
 use Illuminate\Http\JsonResponse;
@@ -16,6 +17,27 @@ class CbtSyncController extends Controller
         protected ExamPackagingService $packagingService,
         protected CbtResultIngestionService $ingestionService
     ) {}
+
+    /**
+     * List active programs for the authenticated institution.
+     */
+    public function programs(Request $request): JsonResponse
+    {
+        $institutionId = $request->user()->institution_id;
+
+        $programs = Program::query()
+            ->where('institution_id', $institutionId)
+            ->where('status', 'active')
+            ->orderBy('name')
+            ->get()
+            ->map(fn (Program $program): array => [
+                'id' => $program->id,
+                'name' => $program->name,
+                'acronym' => $this->packagingService->resolveProgramAcronym($program),
+            ]);
+
+        return response()->json($programs);
+    }
 
     /**
      * List active exams for the authenticated institution.

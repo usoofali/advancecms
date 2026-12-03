@@ -2,9 +2,14 @@
 session_start();
 require 'db.php'; // Include your database connection
 
-$exams = $pdo->prepare('SELECT * FROM exams WHERE status = 0');
+$exams = $pdo->prepare('
+    SELECT e.*, d.code AS dept_code, d.name AS dept_name
+    FROM exams e
+    LEFT JOIN dept d ON e.dept = d.id
+    WHERE e.status = 0
+');
 $exams->execute();
-$exams = $exams->fetchall();
+$exams = $exams->fetchAll();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $username = $_POST['username'];
@@ -39,14 +44,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // exit();
         }
 
-        if ($exam != '') {
-            if ($user['level'] == $user_exam['level'] && $user['dept'] == $user_exam['dept']) {
+        if ($exam != '' && $user_exam) {
+            $isEligible = false;
+
+            if (! empty($user_exam['cms_uuid'])) {
+                $eligStmt = $pdo->prepare('SELECT 1 FROM exam_students WHERE exam_id = ? AND user_id = ? LIMIT 1');
+                $eligStmt->execute([$user_exam['id'], $user['user_id']]);
+                $isEligible = (bool) $eligStmt->fetchColumn();
+            } else {
+                $isEligible = ($user['level'] == $user_exam['level'] && $user['dept'] == $user_exam['dept']);
+            }
+
+            if ($isEligible) {
                 $_SESSION['exam_id'] = $exam;
                 $_SESSION['dept_id'] = $user['dept'];
                 header('Location: instruction.php');
                 exit();
             } else {
-                $error = 'Exam selection is invalid for your level/department.';
+                $error = 'Exam selection is invalid for your level/department or registration.';
             }
         } else {
             $error = 'Please select an exam.';
@@ -306,12 +321,10 @@ if (isset($_GET['error'])) {
                         <option value=''>Choose an exam...</option>
                         <?php
                         foreach ($exams as $exam) {
-                            $depts = $pdo->prepare('SELECT * FROM dept WHERE id = ?');
-                            $depts->execute([$exam['dept']]);
-                            $dept = $depts->fetch();
+                            $deptCode = $exam['dept_code'] ?: 'GEN';
                             ?>
                             <option value='<?php echo $exam['id']; ?>'>
-                                <?php echo htmlspecialchars($exam['level'].' : '.$dept['code'].' - '.$exam['code'].' - '.$exam['title']); ?>
+                                <?php echo htmlspecialchars($exam['level'].' : '.$deptCode.' - '.$exam['code'].' - '.$exam['title']); ?>
                             </option>
                             <?php
                         }

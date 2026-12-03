@@ -53,15 +53,17 @@ CREATE TABLE `dept` (
   `code` varchar(20) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+-- --------------------------------------------------------
+
 --
--- Dumping data for table `dept`
+-- Table structure for table `exam_students`
 --
 
-INSERT INTO `dept` (`id`, `name`, `code`) VALUES
-(1, 'Community Health', 'CHEW'),
-(2, 'Health Information Management', 'HIM'),
-(3, 'Medical Laboratory Technician', 'MLT'),
-(4, 'Pharmacy Technician', 'PT');
+CREATE TABLE `exam_students` (
+  `id` int(11) NOT NULL,
+  `exam_id` int(11) NOT NULL,
+  `user_id` int(11) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 -- --------------------------------------------------------
 
@@ -206,6 +208,13 @@ ALTER TABLE `dept`
   ADD PRIMARY KEY (`id`);
 
 --
+-- Indexes for table `exam_students`
+--
+ALTER TABLE `exam_students`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `exam_user_unique` (`exam_id`,`user_id`);
+
+--
 -- Indexes for table `exams`
 --
 ALTER TABLE `exams`
@@ -256,7 +265,13 @@ ALTER TABLE `answers`
 -- AUTO_INCREMENT for table `dept`
 --
 ALTER TABLE `dept`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=5;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
+
+--
+-- AUTO_INCREMENT for table `exam_students`
+--
+ALTER TABLE `exam_students`
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
 
 --
 -- AUTO_INCREMENT for table `exams`

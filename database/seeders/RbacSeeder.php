@@ -65,6 +65,8 @@ class RbacSeeder extends Seeder
             'attendance.manage' => 'Review, edit, and manage all institutional attendance records',
             'attendance.view_own' => 'View your own class attendance record and percentage',
             'attendance.view_all' => 'View attendance records across all departments and programs',
+            'staff_attendance.view_own' => 'View your own QR staff lecture check-ins and contact counts',
+            'staff_attendance.manage' => 'Review, approve/reject staff lecture check-ins and manage on-premise QR locations',
 
             'attendance_payments.process' => 'Calculate and process lecturer attendance-based payments',
 
@@ -229,7 +231,7 @@ class RbacSeeder extends Seeder
                         'courses.view_assigned', 'results.enter', 'results.modify',
                         'reports.generate', 'applications.view', 'applications.approve', 'applicants.enroll',
                         'registration_status.update', 'admission_status.update',
-                        'attendance.take', 'attendance.view_history', 'attendance.manage', 'attendance.view_own', 'attendance.view_all', 'attendance_payments.process',
+                        'attendance.take', 'attendance.view_history', 'attendance.manage', 'attendance.view_own', 'attendance.view_all', 'staff_attendance.view_own', 'staff_attendance.manage', 'attendance_payments.process',
                         'invoices.generate', 'invoices.cancel', 'invoices.print_report', 'payments.verify',
                         'cbt_data.sync', 'cbt_results.view', 'cbt_results.review', 'cbt_results.approve', 'cbt_results.reject', 'cbt_results.mass_action',
                         'cbt_sync.view', 'cbt_sync.manage_tokens',
@@ -266,7 +268,7 @@ class RbacSeeder extends Seeder
                 'description' => 'Prepare monthly payrolls, manage staff pay rules, and export bank schedules (cannot approve)',
                 'permissions' => [
                     'payroll.view', 'payroll.manage', 'payroll.create_run', 'payroll.manage_loans', 'payroll.reports', 'payroll.view_own_payslip',
-                    'attendance.view_history', 'dashboard.view', 'id_cards.request',
+                    'attendance.view_history', 'staff_attendance.view_own', 'staff_attendance.manage', 'dashboard.view', 'id_cards.request',
                 ],
             ],
             'Project Coordinator' => [
@@ -282,7 +284,7 @@ class RbacSeeder extends Seeder
                     $crud(['cbt_questions', 'cbt_exams', 'ca_tests']),
                     [
                         'students.view_dept', 'courses.view_dept', 'results.view_dept',
-                        'registration_status.update', 'attendance.view_history', 'attendance.manage',
+                        'registration_status.update', 'attendance.view_history', 'attendance.manage', 'staff_attendance.view_own', 'staff_attendance.manage',
                         'cbt_results.view', 'cbt_results.review', 'cbt_results.approve', 'cbt_results.reject', 'cbt_results.mass_action',
                         'cbt_sync.view', 'cbt_data.sync', 'cbt_questions.import', 'cbt_questions.export', 'students.export',
                         'courses.allocate', 'courses.revoke_allocation', 'courses.export',
@@ -300,14 +302,14 @@ class RbacSeeder extends Seeder
                 'description' => 'Teach assigned courses, take attendance, enter results, and supervise students',
                 'permissions' => array_merge(
                     $crud(['cbt_questions', 'ca_tests']),
-                    ['cbt_exams.view', 'cbt_questions.import', 'cbt_questions.export', 'courses.view_assigned', 'results.enter', 'results.modify', 'attendance.take', 'attendance.view_history', 'timetables.view_personal', 'placements.supervise', 'projects.supervise', 'projects.view', 'payroll.view_own_payslip', 'dashboard.view', 'id_cards.request']
+                    ['cbt_exams.view', 'cbt_questions.import', 'cbt_questions.export', 'courses.view_assigned', 'results.enter', 'results.modify', 'attendance.take', 'attendance.view_history', 'staff_attendance.view_own', 'timetables.view_personal', 'placements.supervise', 'projects.supervise', 'projects.view', 'payroll.view_own_payslip', 'dashboard.view', 'id_cards.request']
                 ),
             ],
             'Academic Secretary' => [
                 'description' => 'Manage student registrations, transcripts, exam cards, and academic records',
                 'permissions' => array_merge(
                     $crud(['registrations']),
-                    ['reports.generate', 'attendance.view_history', 'attendance.manage', 'cbt_data.sync', 'cbt_sync.view', 'cbt_sync.manage_tokens', 'cbt_results.view', 'cbt_results.review', 'students.change_status', 'registrations.print_form', 'registrations.print_exam_card', 'placements.reports', 'placements.view', 'projects.reports', 'projects.view', 'dashboard.view', 'id_cards.request']
+                    ['reports.generate', 'attendance.view_history', 'attendance.manage', 'staff_attendance.view_own', 'staff_attendance.manage', 'cbt_data.sync', 'cbt_sync.view', 'cbt_sync.manage_tokens', 'cbt_results.view', 'cbt_results.review', 'students.change_status', 'registrations.print_form', 'registrations.print_exam_card', 'placements.reports', 'placements.view', 'projects.reports', 'projects.view', 'dashboard.view', 'id_cards.request']
                 ),
             ],
             'Admission Officer' => [
@@ -337,7 +339,7 @@ class RbacSeeder extends Seeder
                 'permissions' => array_merge(
                     $crud(['payments', 'invoices']),
                     [
-                        'attendance_payments.process', 'attendance.view_history', 'attendance.manage',
+                        'attendance_payments.process', 'attendance.view_history', 'attendance.manage', 'staff_attendance.view_own', 'staff_attendance.manage',
                         'invoices.generate', 'invoices.cancel', 'invoices.print_report', 'payments.verify', 'applications.print_receipt',
                         'inventory.view', 'inventory.view_all', 'inventory_categories.view', 'inventory_items.view', 'inventory_locations.view', 'inventory.reports',
                         'payroll.view', 'payroll.create_run', 'payroll.mark_paid', 'payroll.manage_loans', 'payroll.reports', 'payroll.view_own_payslip',

@@ -126,6 +126,11 @@ class Staff extends Model
         return $this->hasMany(AttendancePayment::class, 'staff_id');
     }
 
+    public function staffAttendances(): HasMany
+    {
+        return $this->hasMany(StaffAttendance::class, 'staff_id');
+    }
+
     public function institution(): BelongsTo
     {
         return $this->belongsTo(Institution::class);

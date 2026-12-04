@@ -508,8 +508,32 @@
                 </flux:sidebar.group>
             @endcanany
 
-            @canany(['attendance.take', 'attendance.manage', 'attendance.view_history', 'attendance.view_own'])
-                <flux:sidebar.group :heading="__('Attendance')" class="grid" expandable expanded="false">
+            @canany(['attendance.take', 'attendance.manage', 'attendance.view_history', 'attendance.view_own', 'staff_attendance.view_own', 'staff_attendance.manage', 'attendance_payments.process'])
+                <flux:sidebar.group :heading="__('Attendance')" class="grid" expandable :expanded="request()->routeIs('cms.attendance.*', 'cms.staff-attendance.*') ? 'true' : 'false'">
+                    @can('staff_attendance.manage')
+                        <flux:sidebar.item icon="qr-code" icon:class="text-emerald-500 dark:text-emerald-400"
+                            :href="route('cms.staff-attendance.manage')" :current="request()->routeIs('cms.staff-attendance.manage')"
+                            wire:navigate>
+                            {{ __('Manage Staff Attendance') }}
+                        </flux:sidebar.item>
+                    @endcan
+
+                    @can('staff_attendance.view_own')
+                        <flux:sidebar.item icon="clipboard-document-check" icon:class="text-teal-500 dark:text-teal-400"
+                            :href="route('cms.staff-attendance.history')" :current="request()->routeIs('cms.staff-attendance.history')"
+                            wire:navigate>
+                            {{ __('My Lecture Attendance') }}
+                        </flux:sidebar.item>
+                    @endcan
+
+                    @can('attendance_payments.process')
+                        <flux:sidebar.item icon="banknotes" icon:class="text-green-500 dark:text-green-400"
+                            :href="route('cms.attendance.payments')" :current="request()->routeIs('cms.attendance.payments')"
+                            wire:navigate>
+                            {{ __('Lecturer Payment Rates') }}
+                        </flux:sidebar.item>
+                    @endcan
+
                     @can('attendance.take')
                         <flux:sidebar.item icon="check-badge" icon:class="text-blue-500 dark:text-blue-400"
                             :href="route('cms.attendance.take')" :current="request()->routeIs('cms.attendance.take')"
@@ -522,7 +546,7 @@
                         <flux:sidebar.item icon="calendar-days" icon:class="text-indigo-500 dark:text-indigo-400"
                             :href="route('cms.attendance.manage')" :current="request()->routeIs('cms.attendance.manage')"
                             wire:navigate>
-                            {{ __('Manage Attendance') }}
+                            {{ __('Student Attendance') }}
                         </flux:sidebar.item>
                     @endcan
 

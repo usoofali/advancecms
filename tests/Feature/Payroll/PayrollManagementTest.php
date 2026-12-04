@@ -1,7 +1,6 @@
 <?php
 
 use App\Models\ActivityLog;
-use App\Models\Attendance;
 use App\Models\Course;
 use App\Models\CourseAllocation;
 use App\Models\Department;
@@ -13,6 +12,7 @@ use App\Models\PayrollRun;
 use App\Models\PayrollStaffProfile;
 use App\Models\Role;
 use App\Models\Staff;
+use App\Models\StaffAttendance;
 use App\Models\User;
 use Database\Seeders\RbacSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -107,12 +107,14 @@ it('computes fixed permanent salaries, contact-credit-unit casual lecturer pay, 
         'user_id' => $casualStaff->user->id,
         'course_id' => $course->id,
     ]);
-    Attendance::factory()->count(2)->create([
+    StaffAttendance::factory()->count(2)->create([
         'institution_id' => $institution->id,
+        'staff_id' => $casualStaff->id,
+        'user_id' => $casualStaff->user->id,
         'course_allocation_id' => $allocation->id,
         'date' => '2026-11-10',
         'status' => 'submitted',
-        'is_combined_child' => false,
+        'duration_hours' => 1,
     ]);
 
     // Polymorphic components:

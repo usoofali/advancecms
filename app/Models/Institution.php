@@ -94,6 +94,16 @@ class Institution extends Model
         return $this->hasMany(Attendance::class);
     }
 
+    public function staffAttendances(): HasMany
+    {
+        return $this->hasMany(StaffAttendance::class);
+    }
+
+    public function staffAttendancePoints(): HasMany
+    {
+        return $this->hasMany(StaffAttendancePoint::class);
+    }
+
     public function attendancePayments(): HasMany
     {
         return $this->hasMany(AttendancePayment::class);

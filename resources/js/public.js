@@ -5,6 +5,7 @@ import Home from './components/Public/Home.vue';
 import About from './components/Public/About.vue';
 import Programs from './components/Public/Programs.vue';
 import Contact from './components/Public/Contact.vue';
+import StaffAttendanceScan from './components/Public/StaffAttendanceScan.vue';
 
 const isNavigating = ref(false);
 
@@ -13,6 +14,12 @@ const routes = [
     { path: '/about', component: About, name: 'about' },
     { path: '/programs', component: Programs, name: 'programs' },
     { path: '/contact', component: Contact, name: 'contact' },
+    {
+        path: '/attendance/scan/:token',
+        component: StaffAttendanceScan,
+        name: 'staff-attendance.scan',
+        meta: { standalone: true },
+    },
 ];
 
 const router = createRouter({

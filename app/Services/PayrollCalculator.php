@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\Attendance;
 use App\Models\Department;
 use App\Models\Institution;
 use App\Models\PayrollCategory;
@@ -11,6 +10,7 @@ use App\Models\PayrollItem;
 use App\Models\PayrollRun;
 use App\Models\PayrollStaffProfile;
 use App\Models\Staff;
+use App\Models\StaffAttendance;
 use App\Models\StaffLoan;
 use App\Models\StaffLoanRepayment;
 use App\Models\User;
@@ -400,31 +400,18 @@ class PayrollCalculator
     }
 
     /**
-     * Pull verified lecture attendances & course credit units for the given month.
+     * Pull verified QR/manual staff lecture check-ins & course credit units for the given month.
      *
      * @return array{contacts_count: int, credit_units_total: float, hours_total: float, weighted_contact_units: float, weighted_hour_units: float}
      */
     public function computeContactMetrics(Staff $staff, int $institutionId, int $month, int $year): array
     {
-        $userId = $staff->user?->id;
-        if (! $userId) {
-            return [
-                'contacts_count' => 0,
-                'credit_units_total' => 0.0,
-                'hours_total' => 0.0,
-                'weighted_contact_units' => 0.0,
-                'weighted_hour_units' => 0.0,
-            ];
-        }
-
-        $attendances = Attendance::query()
+        $attendances = StaffAttendance::query()
             ->with(['courseAllocation.course'])
             ->where('institution_id', $institutionId)
-            ->whereMonth('date', $month)
-            ->whereYear('date', $year)
-            ->where('status', 'submitted')
-            ->where('is_combined_child', false)
-            ->whereHas('courseAllocation', fn ($q) => $q->where('user_id', $userId))
+            ->where('staff_id', $staff->id)
+            ->inPeriod($month, $year)
+            ->payable()
             ->get();
 
         $contactsCount = 0;
@@ -436,7 +423,7 @@ class PayrollCalculator
         foreach ($attendances as $attendance) {
             $contactsCount++;
             $creditUnit = (float) ($attendance->courseAllocation?->course?->credit_unit ?? 1);
-            $durationHours = $this->calculateDurationHours($attendance->start_time, $attendance->end_time);
+            $durationHours = (float) ($attendance->duration_hours ?: 1.0);
 
             $creditUnitsTotal += $creditUnit;
             $hoursTotal += $durationHours;
@@ -451,23 +438,6 @@ class PayrollCalculator
             'weighted_contact_units' => $weightedContactUnits,
             'weighted_hour_units' => $weightedHourUnits,
         ];
-    }
-
-    private function calculateDurationHours(?string $startTime, ?string $endTime): float
-    {
-        if (! $startTime || ! $endTime) {
-            return 1.0;
-        }
-
-        try {
-            $start = Carbon::parse($startTime);
-            $end = Carbon::parse($endTime);
-            $minutes = $start->diffInMinutes($end, false);
-
-            return $minutes > 0 ? round($minutes / 60, 2) : 1.0;
-        } catch (\Throwable) {
-            return 1.0;
-        }
     }
 
     /**

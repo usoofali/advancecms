@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\CbtSyncController;
+use App\Http\Controllers\Api\PublicStaffAttendanceController;
 use App\Models\Program;
 use App\Models\Staff;
 use App\Models\Student;
@@ -64,4 +65,13 @@ Route::prefix('public')->group(function () {
             })
         );
     });
+
+    Route::prefix('staff-attendance/{token}')
+        ->middleware('throttle:40,1')
+        ->group(function () {
+            Route::get('/', [PublicStaffAttendanceController::class, 'show']);
+            Route::post('/verify-location', [PublicStaffAttendanceController::class, 'verifyLocation']);
+            Route::post('/lookup', [PublicStaffAttendanceController::class, 'lookup']);
+            Route::post('/check-in', [PublicStaffAttendanceController::class, 'checkIn']);
+        });
 });

@@ -21,6 +21,9 @@ if (config('app.enable_landing_page', false)) {
     Route::redirect('/', '/login')->name('home');
 }
 
+// Public On-Premise Staff Lecture QR Check-In (Vue)
+Route::view('/attendance/scan/{token}', 'frontend.app')->name('staff-attendance.scan');
+
 // Paystack Webhook, Return & Cancel
 Route::post('paystack/webhook', [PaystackController::class, 'handleWebhook'])->name('paystack.webhook');
 Route::get('paystack/return', [PaystackController::class, 'handleReturn'])->name('paystack.return');
@@ -138,6 +141,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
     Route::middleware('can:attendance.view_own')->group(function () {
         Route::livewire('attendance/my-participation', 'pages::cms.attendance.student-view')->name('cms.attendance.participation');
+    });
+    Route::middleware('can:staff_attendance.view_own')->group(function () {
+        Route::livewire('attendance/staff/history', 'pages::cms.attendance.staff-history')->name('cms.staff-attendance.history');
+    });
+    Route::middleware('can:staff_attendance.manage')->group(function () {
+        Route::livewire('attendance/staff/manage', 'pages::cms.attendance.staff-manage')->name('cms.staff-attendance.manage');
+        Route::livewire('attendance/staff/qr/{point}/print', 'pages::cms.attendance.qr-poster')->name('cms.staff-attendance.qr-poster');
     });
 
     // Academic Sessions

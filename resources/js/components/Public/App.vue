@@ -45,7 +45,7 @@
                 <div class="flex items-center justify-between h-16 gap-3">
                     <!-- Brand + Desktop Links -->
                     <div class="flex items-center min-w-0 flex-1">
-                        <router-link :to="{ name: 'home' }" class="flex items-center gap-2.5 min-w-0 group" @click="mobileMenuOpen = false">
+                        <component :is="isStandalone ? 'a' : 'router-link'" :href="isStandalone ? '/' : undefined" :to="isStandalone ? undefined : { name: 'home' }" class="flex items-center gap-2.5 min-w-0 group" @click="mobileMenuOpen = false">
                             <img v-if="settings?.system_logo" :src="settings.system_logo" alt="System Logo" class="h-9 sm:h-10 w-auto shrink-0 object-contain">
                             <div v-else class="w-9 h-9 bg-accent text-accent-foreground flex items-center justify-center rounded-xl font-bold text-lg shrink-0 shadow-xs">
                                 {{ settings?.website_name ? settings.website_name.charAt(0) : 'A' }}
@@ -53,10 +53,10 @@
                             <span class="font-bold text-base sm:text-xl tracking-tight text-zinc-900 truncate group-hover:text-accent-content transition-colors">
                                 {{ settings?.website_name }}
                             </span>
-                        </router-link>
+                        </component>
 
                         <!-- Desktop Menu -->
-                        <div class="hidden md:ml-8 md:flex md:items-center md:space-x-6 lg:space-x-8 shrink-0">
+                        <div v-if="!isStandalone" class="hidden md:ml-8 md:flex md:items-center md:space-x-6 lg:space-x-8 shrink-0">
                             <router-link :to="{ name: 'home' }" class="inline-flex items-center h-16 px-1 border-b-2 text-sm font-medium transition-colors border-transparent text-zinc-600 hover:text-zinc-900 hover:border-zinc-300" active-class="border-accent text-accent-content font-semibold" exact-active-class="border-accent text-accent-content font-semibold">Home</router-link>
                             <router-link :to="{ name: 'about' }" class="inline-flex items-center h-16 px-1 border-b-2 text-sm font-medium transition-colors border-transparent text-zinc-600 hover:text-zinc-900 hover:border-zinc-300" active-class="border-accent text-accent-content font-semibold">About</router-link>
                             <router-link :to="{ name: 'programs' }" class="inline-flex items-center h-16 px-1 border-b-2 text-sm font-medium transition-colors border-transparent text-zinc-600 hover:text-zinc-900 hover:border-zinc-300" active-class="border-accent text-accent-content font-semibold">Programs</router-link>
@@ -67,9 +67,9 @@
                     <!-- Desktop Actions -->
                     <div class="hidden md:flex md:items-center md:gap-3 shrink-0">
                         <a href="/login" class="px-3.5 py-2 rounded-lg text-sm font-medium text-zinc-700 hover:text-zinc-900 hover:bg-zinc-100 transition-colors">
-                            Login
+                            {{ isStandalone ? 'Portal Login' : 'Login' }}
                         </a>
-                        <a href="/apply" class="inline-flex items-center justify-center px-4 py-2 rounded-lg shadow-xs text-sm font-semibold text-accent-foreground bg-accent hover:opacity-90 transition-opacity">
+                        <a v-if="!isStandalone" href="/apply" class="inline-flex items-center justify-center px-4 py-2 rounded-lg shadow-xs text-sm font-semibold text-accent-foreground bg-accent hover:opacity-90 transition-opacity">
                             Apply Now
                         </a>
                     </div>
@@ -98,7 +98,7 @@
             <!-- Mobile Menu Drawer -->
             <Transition name="fade">
                 <div v-show="mobileMenuOpen" class="md:hidden border-t border-zinc-200 bg-white shadow-lg" id="mobile-menu">
-                    <div class="px-3 pt-3 pb-2 space-y-1">
+                    <div v-if="!isStandalone" class="px-3 pt-3 pb-2 space-y-1">
                         <router-link :to="{ name: 'home' }" @click="mobileMenuOpen = false" class="block px-3 py-2.5 rounded-lg border-l-4 text-base font-medium border-transparent text-zinc-700 hover:bg-zinc-50 hover:text-zinc-900" active-class="bg-accent/10 border-accent text-accent-content font-semibold" exact-active-class="bg-accent/10 border-accent text-accent-content font-semibold">Home</router-link>
                         <router-link :to="{ name: 'about' }" @click="mobileMenuOpen = false" class="block px-3 py-2.5 rounded-lg border-l-4 text-base font-medium border-transparent text-zinc-700 hover:bg-zinc-50 hover:text-zinc-900" active-class="bg-accent/10 border-accent text-accent-content font-semibold">About</router-link>
                         <router-link :to="{ name: 'programs' }" @click="mobileMenuOpen = false" class="block px-3 py-2.5 rounded-lg border-l-4 text-base font-medium border-transparent text-zinc-700 hover:bg-zinc-50 hover:text-zinc-900" active-class="bg-accent/10 border-accent text-accent-content font-semibold">Programs</router-link>
@@ -106,7 +106,7 @@
                     </div>
                     <div class="p-4 border-t border-zinc-200 bg-zinc-50/70">
                         <div class="grid grid-cols-1 gap-2.5">
-                            <a href="/apply" class="block text-center w-full px-4 py-2.5 rounded-xl shadow-xs text-base font-semibold text-accent-foreground bg-accent hover:opacity-90 transition-opacity">
+                            <a v-if="!isStandalone" href="/apply" class="block text-center w-full px-4 py-2.5 rounded-xl shadow-xs text-base font-semibold text-accent-foreground bg-accent hover:opacity-90 transition-opacity">
                                 Apply Now
                             </a>
                             <a href="/login" class="block text-center w-full px-4 py-2.5 border border-zinc-300 rounded-xl shadow-xs text-base font-medium text-zinc-700 bg-white hover:bg-zinc-50 transition-colors">
@@ -128,7 +128,7 @@
         </main>
 
         <!-- Footer -->
-        <footer class="bg-white border-t border-zinc-200" aria-labelledby="footer-heading">
+        <footer v-if="!isStandalone" class="bg-white border-t border-zinc-200" aria-labelledby="footer-heading">
             <h2 id="footer-heading" class="sr-only">Footer</h2>
             <div class="max-w-7xl mx-auto pt-12 pb-8 px-4 sm:px-6 lg:pt-16 lg:px-8">
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 lg:gap-10">
@@ -227,8 +227,11 @@
 
 <script setup>
 import { ref, computed, inject, onMounted } from 'vue';
+import { useRoute } from 'vue-router';
 import { useSettings } from '../../composables/useSettings';
 
+const route = useRoute();
+const isStandalone = computed(() => Boolean(route.meta?.standalone));
 const mobileMenuOpen = ref(false);
 const isNavigating = inject('isNavigating', ref(false));
 const { settings, isReady, fetchSettings } = useSettings();

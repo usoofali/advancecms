@@ -78,7 +78,7 @@ function createAttendanceFixture(Institution $institution, User $lecturer, strin
     $department = Department::factory()->for($institution)->create();
     $course = Course::factory()->create(['department_id' => $department->id]);
     $session = AcademicSession::factory()->create(['name' => 'Session '.Str::random(8)]);
-    $semester = Semester::factory()->create(['name' => 'first']);
+    $semester = Semester::factory()->create(['academic_session_id' => $session->id, 'name' => 'first']);
 
     $allocation = CourseAllocation::create([
         'institution_id' => $institution->id,
@@ -174,8 +174,8 @@ it('aggregates statistics across all lecturers for institutional admin', functio
         ->monthly_stats;
 
     expect($stats['contacts'])->toBe(2)
-        ->and($stats['amount'])->toEqual(3000.0)
-        ->and($stats['students_marked'])->toBe(2);
+        ->and($stats['students_marked'])->toBe(2)
+        ->and($stats)->not->toHaveKey('amount');
 });
 
 it('allows auditing specific session participant roll inside modal', function (): void {

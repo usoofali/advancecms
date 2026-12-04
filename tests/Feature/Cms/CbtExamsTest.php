@@ -157,6 +157,21 @@ it('requires all configured questions before publishing an examination', functio
         ->call('toggleStatus', $exam->id);
 
     expect($exam->fresh()->status)->toBe('draft');
+
+    // Add a 3rd (excess) question -> publishing must also stay blocked
+    $exam->questions()->create([
+        'uuid' => (string) Str::uuid(),
+        'question_text' => 'Question 3',
+        'type' => 'single',
+        'marks' => 1,
+    ]);
+
+    Livewire::test('pages::cms.cbt.exams')
+        ->assertSee('Publish Exam (3/2 Qs)')
+        ->call('toggleStatus', $exam->id)
+        ->assertDispatched('notify');
+
+    expect($exam->fresh()->status)->toBe('draft');
 });
 
 it('caps excess questions by keeping the first configured questions and removing the rest after confirmation', function (): void {

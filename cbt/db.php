@@ -4,7 +4,7 @@ date_default_timezone_set('Africa/Lagos');
 $host = 'localhost'; // Your database host
 $db = 'cbt'; // Your database name
 $user = 'root'; // Your database username
-$pass = ''; // Your database password
+$pass = '@Gusau00'; // Your database password
 
 try {
     $pdo = new PDO("mysql:host=$host;dbname=$db", $user, $pass);

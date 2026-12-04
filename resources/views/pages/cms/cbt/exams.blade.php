@@ -281,10 +281,15 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
 
         if ($exam->status !== 'active') {
             $addedQuestions = (int) $exam->questions_count;
-            if ($addedQuestions < (int) $exam->total_questions) {
+            $requiredQuestions = (int) $exam->total_questions;
+            if ($addedQuestions !== $requiredQuestions) {
+                $message = $addedQuestions < $requiredQuestions
+                    ? "Cannot publish exam: {$addedQuestions} of {$requiredQuestions} required questions have been added."
+                    : "Cannot publish exam: {$addedQuestions} questions have been added, which exceeds the configured {$requiredQuestions} questions. Cap excess questions or update Target Questions first.";
+
                 $this->dispatch('notify', [
                     'type' => 'error',
-                    'message' => "Cannot publish exam: {$addedQuestions} of {$exam->total_questions} required questions have been added.",
+                    'message' => $message,
                 ]);
 
                 return;
@@ -532,8 +537,8 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
         <flux:table.rows>
             @forelse ($exams as $exam)
                             @php
-                $added = $exam->questions_count ?? \App\Models\CbtQuestion::where('cbt_exam_id', $exam->id)->count();
-                $required = $exam->total_questions;
+                $added = (int) ($exam->questions_count ?? \App\Models\CbtQuestion::where('cbt_exam_id', $exam->id)->count());
+                $required = (int) $exam->total_questions;
                 $percent = $required > 0 ? min(100, ($added / $required) * 100) : 0;
                             @endphp
                             <flux:table.row :key="$exam->id">
@@ -609,7 +614,7 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
                                                 <flux:menu.item icon="arrow-path" wire:click="toggleStatus({{ $exam->id }})">
                                                     @if ($exam->status === 'active')
                                                         {{ __('Move to Draft') }}
-                                                    @elseif ($added < $required)
+                                                    @elseif ($added !== $required)
                                                         {{ __('Publish Exam') }} ({{ $added }}/{{ $required }} {{ __('Qs') }})
                                                     @else
                                                         {{ __('Publish Exam') }}

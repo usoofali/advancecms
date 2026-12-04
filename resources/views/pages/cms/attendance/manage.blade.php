@@ -107,20 +107,12 @@ new #[Layout('layouts.app')] #[Title('Manage Attendance')] class extends Compone
 
         $contacts = $query->count();
 
-        // Calculate total estimated amount using joins for accuracy and performance
-        $totalAmount = (clone $query)
-            ->join('course_allocations', 'attendances.course_allocation_id', '=', 'course_allocations.id')
-            ->join('users', 'course_allocations.user_id', '=', 'users.id')
-            ->join('staff', 'users.email', '=', 'staff.email')
-            ->sum('staff.attendance_allowance');
-
         // Calculate total students marked across active sessions
         $attendanceIds = (clone $query)->pluck('attendances.id');
         $studentsMarked = AttendanceRecord::whereIn('attendance_id', $attendanceIds)->count();
 
         return [
             'contacts' => $contacts,
-            'amount' => $totalAmount,
             'students_marked' => $studentsMarked,
         ];
     }
@@ -201,8 +193,8 @@ new #[Layout('layouts.app')] #[Title('Manage Attendance')] class extends Compone
 <div class="mx-auto max-w-6xl">
     <div class="mb-8 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-            <flux:heading size="xl">{{ __('Manage Attendance') }}</flux:heading>
-            <flux:subheading>{{ __('Oversee lecture sessions, monthly audits, and payout tallies across all staff') }}</flux:subheading>
+            <flux:heading size="xl">{{ __('Student Class Attendance Audit') }}</flux:heading>
+            <flux:subheading>{{ __('Review student lecture attendance sessions and participation rolls') }}</flux:subheading>
         </div>
 
         <div class="flex flex-wrap items-center gap-3">
@@ -249,14 +241,14 @@ new #[Layout('layouts.app')] #[Title('Manage Attendance')] class extends Compone
     </div>
 
     <!-- KPI Panels -->
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-6 mb-8">
         <flux:card class="bg-blue-600 text-white border-none shadow-sm">
             <div class="flex items-center gap-4">
                 <div class="p-3 bg-white/20 rounded-xl">
                     <flux:icon.clock class="size-6" />
                 </div>
                 <div>
-                    <div class="text-xs font-bold uppercase tracking-widest opacity-80">{{ __('Total Contacts Logged') }}</div>
+                    <div class="text-xs font-bold uppercase tracking-widest opacity-80">{{ __('Total Class Sessions') }}</div>
                     <div class="text-3xl font-black">{{ $stats['contacts'] }}</div>
                 </div>
             </div>
@@ -273,22 +265,11 @@ new #[Layout('layouts.app')] #[Title('Manage Attendance')] class extends Compone
                 </div>
             </div>
         </flux:card>
-
-        <flux:card class="bg-emerald-600 text-white border-none shadow-sm">
-            <div class="flex items-center gap-4">
-                <div class="p-3 bg-white/20 rounded-xl">
-                    <flux:icon.banknotes class="size-6" />
-                </div>
-                <div>
-                    <div class="text-xs font-bold uppercase tracking-widest opacity-80">{{ __('Payable Allowance (Est.)') }}</div>
-                    <div class="text-3xl font-black">₦{{ number_format($stats['amount'], 2) }}</div>
-                </div>
-            </div>
-        </flux:card>
     </div>
 
     <!-- Main List View -->
     <flux:card>
+        <div class="relative overflow-x-auto">
         <flux:table :paginate="$history">
             <flux:table.columns>
                 <flux:table.column>{{ __('Date') }}</flux:table.column>
@@ -296,7 +277,6 @@ new #[Layout('layouts.app')] #[Title('Manage Attendance')] class extends Compone
                 <flux:table.column>{{ __('Course Code / Title') }}</flux:table.column>
                 <flux:table.column>{{ __('Session / Semester') }}</flux:table.column>
                 <flux:table.column align="center">{{ __('Audited Participation') }}</flux:table.column>
-                <flux:table.column align="right">{{ __('Allowance') }}</flux:table.column>
                 <flux:table.column align="right">{{ __('Actions') }}</flux:table.column>
             </flux:table.columns>
 
@@ -338,20 +318,6 @@ new #[Layout('layouts.app')] #[Title('Manage Attendance')] class extends Compone
                             </div>
                         </flux:table.cell>
 
-                        <!-- Allowance -->
-                        <flux:table.cell align="right">
-                            @php
-                                $itemRate = $item->courseAllocation->user->staff->attendance_allowance ?? 0;
-                            @endphp
-                            @if($item->is_combined_child)
-                                <div class="font-bold text-zinc-400 dark:text-zinc-600">₦0.00</div>
-                                <div class="text-[10px] text-zinc-500 uppercase">{{ __('Combined') }}</div>
-                            @else
-                                <div class="font-bold text-zinc-900 dark:text-white">₦{{ number_format($itemRate, 2) }}</div>
-                                <div class="text-[10px] text-zinc-500 uppercase">{{ __('Per Contact') }}</div>
-                            @endif
-                        </flux:table.cell>
-
                         <!-- Actions -->
                         <flux:table.cell align="right">
                             <flux:button variant="ghost" size="xs" icon="eye" wire:click="showStudentList({{ $item->id }})">
@@ -361,7 +327,7 @@ new #[Layout('layouts.app')] #[Title('Manage Attendance')] class extends Compone
                     </flux:table.row>
                 @empty
                     <flux:table.row>
-                        <flux:table.cell colspan="7" class="text-center py-12 text-zinc-500">
+                        <flux:table.cell colspan="6" class="text-center py-12 text-zinc-500">
                             <flux:icon.calendar class="mx-auto size-8 mb-3 opacity-20" />
                             <p>{{ __('No attendance records found matching your filters.') }}</p>
                         </flux:table.cell>
@@ -369,10 +335,11 @@ new #[Layout('layouts.app')] #[Title('Manage Attendance')] class extends Compone
                 @endforelse
             </flux:table.rows>
         </flux:table>
+        </div>
     </flux:card>
 
     <!-- Detailed Audited Student List Modal -->
-    <flux:modal name="student-list-modal" class="md:w-[550px]">
+    <flux:modal name="student-list-modal" class="w-[calc(100vw-2rem)] sm:w-[550px]">
         <div>
             <flux:heading size="lg" class="mb-4">{{ __('Conducted Session Attendance Roll') }}</flux:heading>
             

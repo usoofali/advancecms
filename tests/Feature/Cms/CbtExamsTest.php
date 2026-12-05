@@ -244,3 +244,212 @@ it('caps excess questions by keeping the first configured questions and removing
     expect($remainingIds)->toBe([$createdIds[0], $createdIds[1]]);
     expect(CbtOption::whereIn('cbt_question_id', [$createdIds[2], $createdIds[3], $createdIds[4]])->count())->toBe(0);
 });
+
+it('allows super admin without institution_id to view, filter, and create exams across institutions', function (): void {
+    $instA = Institution::factory()->create(['acronym' => 'INSTA']);
+    $instB = Institution::factory()->create(['acronym' => 'INSTB']);
+    $deptA = Department::factory()->for($instA)->create();
+    $deptB = Department::factory()->for($instB)->create();
+    $progA = Program::factory()->create([
+        'institution_id' => $instA->id,
+        'department_id' => $deptA->id,
+        'acronym' => 'PRGA',
+    ]);
+    $progB = Program::factory()->create([
+        'institution_id' => $instB->id,
+        'department_id' => $deptB->id,
+        'acronym' => 'PRGB',
+    ]);
+
+    $session = AcademicSession::factory()->create(['name' => '2025/2026']);
+    $semester = Semester::factory()->create([
+        'academic_session_id' => $session->id,
+        'name' => 'first',
+    ]);
+
+    $courseA = Course::factory()->create([
+        'institution_id' => $instA->id,
+        'department_id' => $deptA->id,
+        'program_id' => $progA->id,
+        'level' => 100,
+        'semester' => 1,
+        'course_code' => 'ALP101',
+        'title' => 'Alpha Anatomy',
+    ]);
+    $courseB = Course::factory()->create([
+        'institution_id' => $instB->id,
+        'department_id' => $deptB->id,
+        'program_id' => $progB->id,
+        'level' => 400,
+        'semester' => 1,
+        'course_code' => 'BET401',
+        'title' => 'Beta Pharmacology',
+    ]);
+
+    CbtExam::create([
+        'uuid' => (string) Str::uuid(),
+        'institution_id' => $instB->id,
+        'course_id' => $courseB->id,
+        'academic_session_id' => $session->id,
+        'semester_id' => $semester->id,
+        'title' => $courseB->title,
+        'duration_minutes' => 60,
+        'total_questions' => 40,
+        'pass_mark' => 40.00,
+        'status' => 'active',
+    ]);
+
+    $superAdmin = User::factory()
+        ->withRole('Super Admin')
+        ->create(['institution_id' => null]);
+
+    $this->actingAs($superAdmin);
+
+    $this->get(route('cms.cbt.exams'))->assertSuccessful();
+
+    Livewire::test('pages::cms.cbt.exams')
+        ->assertSee('Beta Pharmacology')
+        ->assertSee('BET401')
+        ->assertSee('400L')
+        ->assertSee('BET401 - Beta Pharmacology (400L &middot; Sem 1)', false)
+        ->set('academic_session_id', $session->id)
+        ->set('exam_date', '2026-07-01')
+        ->set('modal_institution_id', (string) $instA->id)
+        ->set('filter_program_id', (string) $progA->id)
+        ->set('filter_level', '100')
+        ->set('course_id', $courseA->id)
+        ->set('duration_minutes', 45)
+        ->set('total_questions', 25)
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $createdExam = CbtExam::where('course_id', $courseA->id)->first();
+    expect($createdExam)->not->toBeNull();
+    expect($createdExam->institution_id)->toBe($instA->id);
+
+    // Institution filter isolates table exams cleanly
+    $filteredByA = Livewire::test('pages::cms.cbt.exams')
+        ->set('filter_institution_id', (string) $instA->id);
+
+    expect($filteredByA->viewData('exams')->pluck('course_id')->all())->toBe([$courseA->id]);
+
+    $filteredByB = $filteredByA->set('filter_institution_id', (string) $instB->id);
+    expect($filteredByB->viewData('exams')->pluck('course_id')->all())->toBe([$courseB->id]);
+
+    $resetComponent = $filteredByB->call('resetFilters');
+    expect($resetComponent->viewData('exams')->pluck('course_id')->all())
+        ->toContain($courseA->id)
+        ->toContain($courseB->id);
+});
+
+it('filters table and modal courses accurately including shared program_courses, higher levels, and pagination reset', function (): void {
+    $institution = Institution::factory()->create();
+    $department = Department::factory()->for($institution)->create();
+    $primaryProgram = Program::factory()->create([
+        'institution_id' => $institution->id,
+        'department_id' => $department->id,
+        'name' => 'Primary Program',
+    ]);
+    $sharedProgram = Program::factory()->create([
+        'institution_id' => $institution->id,
+        'department_id' => $department->id,
+        'name' => 'Shared Program',
+    ]);
+
+    $session1 = AcademicSession::factory()->create(['name' => '2024/2025']);
+    $sem1 = Semester::factory()->create(['academic_session_id' => $session1->id, 'name' => 'first']);
+    $session2 = AcademicSession::factory()->create(['name' => '2025/2026']);
+    $sem2 = Semester::factory()->create(['academic_session_id' => $session2->id, 'name' => 'first']);
+
+    $sharedCourse = Course::factory()->create([
+        'institution_id' => $institution->id,
+        'department_id' => $department->id,
+        'program_id' => $primaryProgram->id,
+        'level' => 200,
+        'semester' => 1,
+        'course_code' => 'SHC201',
+        'title' => 'Shared Pathology',
+    ]);
+    $sharedCourse->programs()->attach($sharedProgram->id, [
+        'level' => 400,
+        'semester' => 1,
+        'status' => 'active',
+    ]);
+
+    $otherCourse = Course::factory()->create([
+        'institution_id' => $institution->id,
+        'department_id' => $department->id,
+        'program_id' => $primaryProgram->id,
+        'level' => 100,
+        'semester' => 1,
+        'course_code' => 'OTH101',
+        'title' => 'Other Introductory',
+    ]);
+
+    CbtExam::create([
+        'uuid' => (string) Str::uuid(),
+        'institution_id' => $institution->id,
+        'course_id' => $sharedCourse->id,
+        'academic_session_id' => $session1->id,
+        'semester_id' => $sem1->id,
+        'title' => $sharedCourse->title,
+        'duration_minutes' => 60,
+        'total_questions' => 30,
+        'pass_mark' => 40.00,
+        'status' => 'draft',
+    ]);
+
+    CbtExam::create([
+        'uuid' => (string) Str::uuid(),
+        'institution_id' => $institution->id,
+        'course_id' => $otherCourse->id,
+        'academic_session_id' => $session2->id,
+        'semester_id' => $sem2->id,
+        'title' => $otherCourse->title,
+        'duration_minutes' => 60,
+        'total_questions' => 30,
+        'pass_mark' => 40.00,
+        'status' => 'active',
+    ]);
+
+    $admin = User::factory()
+        ->withRole('Super Admin')
+        ->create(['institution_id' => null]);
+
+    $this->actingAs($admin);
+
+    // Table filters: session, shared program pivot, 400 level pivot, status, search + page reset
+    $tableTest = Livewire::test('pages::cms.cbt.exams')
+        ->set('filter_table_program_id', (string) $sharedProgram->id)
+        ->set('filter_table_level', '400');
+
+    expect($tableTest->viewData('exams')->pluck('course_id')->all())->toBe([$sharedCourse->id]);
+
+    $tableTest
+        ->set('filter_table_program_id', '')
+        ->set('filter_table_level', '')
+        ->set('filter_session_id', (string) $session2->id)
+        ->set('filter_status', 'active');
+
+    expect($tableTest->viewData('exams')->pluck('course_id')->all())->toBe([$otherCourse->id]);
+
+    $tableTest
+        ->call('resetFilters')
+        ->set('paginators.page', 2)
+        ->set('search', 'SHC201')
+        ->assertSet('paginators.page', 1);
+
+    expect($tableTest->viewData('exams')->pluck('course_id')->all())->toBe([$sharedCourse->id]);
+
+    // Modal course cascade filters include shared pivot courses and keep course_id when session changes
+    $component = Livewire::test('pages::cms.cbt.exams')
+        ->call('create')
+        ->set('filter_program_id', (string) $sharedProgram->id)
+        ->set('filter_level', '400');
+
+    expect($component->viewData('availableCourses')->pluck('id')->all())->toBe([$sharedCourse->id]);
+
+    $component->set('course_id', $sharedCourse->id)
+        ->set('academic_session_id', $session2->id)
+        ->assertSet('course_id', $sharedCourse->id);
+});

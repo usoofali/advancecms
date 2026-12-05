@@ -5,6 +5,7 @@ use App\Models\CbtOption;
 use App\Models\CbtQuestion;
 use App\Models\Course;
 use App\Models\AcademicSession;
+use App\Models\Institution;
 use App\Models\Semester;
 use App\Models\Program;
 use App\Models\Department;
@@ -45,6 +46,18 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
     #[Url]
     public string $filter_status = '';
 
+    #[Url]
+    public string $filter_institution_id = '';
+
+    #[Url]
+    public string $filter_session_id = '';
+
+    #[Url]
+    public string $filter_table_program_id = '';
+
+    #[Url]
+    public string $filter_table_level = '';
+
     public $exam_date = '';
     public $course_id = '';
     public $academic_session_id = '';
@@ -55,27 +68,30 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
     public bool $randomize_options = true;
     public string $status = 'draft';
 
-    // Cascading filters for course selection
+    // Cascading filters for modal course selection
+    public $modal_institution_id = '';
     public $filter_program_id = '';
     public $filter_level = '';
 
     /**
      * Resolve role-based department scoping context for the current user.
      *
-     * @return array{isRestrictedLecturer: bool, scopedDeptIds: array<int, int>}
+     * @return array{isSuperAdmin: bool, isInstAdmin: bool, isRestrictedLecturer: bool, scopedDeptIds: array<int, int>}
      */
     private function accessScope(): array
     {
         $user = auth()->user();
         $isSuperAdmin = $user->hasRole('Super Admin');
         $isInstAdmin = $user->hasRole('Institutional Admin');
-        $scopedDeptIds = array_unique(array_merge(
+        $scopedDeptIds = $isSuperAdmin ? [] : array_unique(array_merge(
             $user->getScopedModelIds('Head of Department (HOD)', Department::class),
             $user->getScopedModelIds('Academic Secretary', Department::class),
             $user->getScopedModelIds('Exam Officer', Department::class)
         ));
 
         return [
+            'isSuperAdmin' => $isSuperAdmin,
+            'isInstAdmin' => $isInstAdmin,
             'isRestrictedLecturer' => ! $isSuperAdmin && ! $isInstAdmin && empty($scopedDeptIds),
             'scopedDeptIds' => $scopedDeptIds,
         ];
@@ -87,6 +103,15 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
     private function authorizeExamAccess(CbtExam $exam): void
     {
         $scope = $this->accessScope();
+
+        if ($scope['isSuperAdmin']) {
+            return;
+        }
+
+        $userInstId = auth()->user()->institution_id;
+        if ($userInstId && (int) $exam->institution_id !== (int) $userInstId) {
+            abort(403, 'Unauthorized action.');
+        }
 
         if ($scope['isRestrictedLecturer']) {
             $isAllocated = \Illuminate\Support\Facades\DB::table('course_allocations')
@@ -105,12 +130,60 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
         }
     }
 
-    public function updatedAcademicSessionId(): void
+    public function updatedSearch(): void
     {
-        $this->semester_id = '';
+        $this->resetPage();
+    }
+
+    public function updatedFilterStatus(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedFilterInstitutionId(): void
+    {
+        $this->filter_table_program_id = '';
+        $this->resetPage();
+    }
+
+    public function updatedFilterSessionId(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedFilterTableProgramId(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedFilterTableLevel(): void
+    {
+        $this->resetPage();
+    }
+
+    public function resetFilters(): void
+    {
+        $this->reset([
+            'search',
+            'filter_status',
+            'filter_institution_id',
+            'filter_session_id',
+            'filter_table_program_id',
+            'filter_table_level',
+        ]);
+        $this->resetPage();
+    }
+
+    public function updatedModalInstitutionId(): void
+    {
+        $this->filter_program_id = '';
         $this->course_id = '';
     }
 
+    public function updatedAcademicSessionId(): void
+    {
+        $this->semester_id = '';
+    }
 
     public function updatedFilterProgramId(): void
     {
@@ -120,6 +193,49 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
     public function updatedFilterLevel(): void
     {
         $this->course_id = '';
+    }
+
+    public function create(): void
+    {
+        Gate::authorize('cbt_exams.create');
+        $this->reset([
+            'editingId',
+            'exam_date',
+            'course_id',
+            'academic_session_id',
+            'semester_id',
+            'modal_institution_id',
+            'filter_program_id',
+            'filter_level',
+        ]);
+        $this->duration_minutes = 60;
+        $this->total_questions = 50;
+        $this->randomize_questions = true;
+        $this->randomize_options = true;
+        $this->status = 'draft';
+        $this->resetValidation();
+        $this->showModal = true;
+    }
+
+    public function closeModal(): void
+    {
+        $this->showModal = false;
+        $this->reset([
+            'editingId',
+            'exam_date',
+            'course_id',
+            'academic_session_id',
+            'semester_id',
+            'modal_institution_id',
+            'filter_program_id',
+            'filter_level',
+        ]);
+        $this->duration_minutes = 60;
+        $this->total_questions = 50;
+        $this->randomize_questions = true;
+        $this->randomize_options = true;
+        $this->status = 'draft';
+        $this->resetValidation();
     }
 
     public function save(): void
@@ -132,6 +248,7 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
 
         $user = auth()->user();
         $scope = $this->accessScope();
+        $isSuperAdmin = $scope['isSuperAdmin'];
         $isRestrictedLecturer = $scope['isRestrictedLecturer'];
         $scopedDeptIds = $scope['scopedDeptIds'];
 
@@ -139,7 +256,15 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
             'course_id' => [
                 'required',
                 'exists:courses,id',
-                function ($attribute, $value, $fail) use ($isRestrictedLecturer, $user, $scopedDeptIds) {
+                function ($attribute, $value, $fail) use ($isSuperAdmin, $isRestrictedLecturer, $user, $scopedDeptIds) {
+                    $course = Course::find($value);
+
+                    if (! $isSuperAdmin && $user->institution_id && $course && (int) $course->institution_id !== (int) $user->institution_id) {
+                        $fail('This course does not belong to your institution.');
+
+                        return;
+                    }
+
                     if ($isRestrictedLecturer) {
                         $isAllocated = \Illuminate\Support\Facades\DB::table('course_allocations')
                             ->where('user_id', $user->id)
@@ -149,7 +274,6 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
                             $fail('You are not allocated to this course.');
                         }
                     } elseif (! empty($scopedDeptIds)) {
-                        $course = Course::find($value);
                         if ($course && ! in_array($course->department_id, $scopedDeptIds)) {
                             $fail('This course does not belong to your scoped department.');
                         }
@@ -162,7 +286,7 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
             'total_questions' => 'required|integer|min:1',
         ]);
 
-        $course = Course::find($this->course_id);
+        $course = Course::findOrFail($this->course_id);
         $semesterName = $course->semester == 1 ? 'first' : 'second';
         $semester = Semester::where('academic_session_id', $this->academic_session_id)
             ->where('name', $semesterName)
@@ -170,13 +294,15 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
 
         if (! $semester) {
             $this->addError('course_id', 'The semester for this course is not configured in the selected academic session.');
+
             return;
         }
 
         $this->semester_id = $semester->id;
+        $examInstitutionId = $course->institution_id ?? $user->institution_id;
 
         $duplicateExists = CbtExam::query()
-            ->where('institution_id', auth()->user()->institution_id)
+            ->where('institution_id', $examInstitutionId)
             ->where('course_id', $this->course_id)
             ->where('academic_session_id', $this->academic_session_id)
             ->where('semester_id', $this->semester_id)
@@ -195,6 +321,10 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
         }
 
         $existingExam = $this->editingId ? CbtExam::findOrFail($this->editingId) : null;
+        if ($existingExam) {
+            $this->authorizeExamAccess($existingExam);
+        }
+
         if ($existingExam && $existingExam->status === 'active') {
             $addedCount = $existingExam->questions()->count();
             if ($this->total_questions > $addedCount) {
@@ -210,7 +340,7 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
         }
 
         $data = [
-            'institution_id' => auth()->user()->institution_id,
+            'institution_id' => $examInstitutionId,
             'title' => $course->title,
             'course_id' => $this->course_id,
             'academic_session_id' => $this->academic_session_id,
@@ -240,8 +370,7 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
             subject: $exam
         );
 
-        $this->showModal = false;
-        $this->reset(['editingId', 'exam_date', 'course_id', 'academic_session_id', 'semester_id', 'duration_minutes', 'total_questions', 'randomize_questions', 'randomize_options', 'status', 'filter_program_id', 'filter_level']);
+        $this->closeModal();
 
         $this->dispatch('notify', [
             'type' => 'success',
@@ -251,8 +380,11 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
 
     public function edit($id): void
     {
+        Gate::authorize('cbt_exams.edit');
+
         $exam = CbtExam::with('course')->findOrFail($id);
         $this->authorizeExamAccess($exam);
+        $this->resetValidation();
         $this->editingId = $exam->id;
         $this->exam_date = $exam->exam_date ? \Carbon\Carbon::parse($exam->exam_date)->format('Y-m-d') : '';
         $this->course_id = $exam->course_id;
@@ -263,6 +395,7 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
         $this->randomize_questions = $exam->randomize_questions;
         $this->randomize_options = $exam->randomize_options;
         $this->status = $exam->status;
+        $this->modal_institution_id = $exam->institution_id ?? '';
 
         if ($exam->course) {
             $this->filter_program_id = $exam->course->program_id;
@@ -324,6 +457,9 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
 
         if ($this->deletingId) {
             $exam = CbtExam::find($this->deletingId);
+            if ($exam) {
+                $this->authorizeExamAccess($exam);
+            }
             $title = $exam?->title ?? "Exam #{$this->deletingId}";
             $exam?->delete();
 
@@ -434,28 +570,75 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
         ]);
     }
 
+    /**
+     * Filter a Course query by primary/pivot program and level.
+     */
+    private function applyCourseProgramLevelFilters($query, mixed $programId, mixed $level): void
+    {
+        $programIdInt = $programId !== '' && $programId !== null ? (int) $programId : null;
+        $levelInt = $level !== '' && $level !== null ? (int) $level : null;
+
+        $query
+            ->when($programIdInt, function ($q) use ($programIdInt) {
+                $q->where(function ($sq) use ($programIdInt) {
+                    $sq->where('program_id', $programIdInt)
+                        ->orWhereHas('programs', fn ($pq) => $pq->where('programs.id', $programIdInt));
+                });
+            })
+            ->when($levelInt, function ($q) use ($levelInt, $programIdInt) {
+                $q->where(function ($sq) use ($levelInt, $programIdInt) {
+                    $sq->where('level', $levelInt)
+                        ->orWhereHas('programs', function ($pq) use ($levelInt, $programIdInt) {
+                            $pq->where('program_courses.level', $levelInt)
+                                ->when($programIdInt, fn ($ppq) => $ppq->where('programs.id', $programIdInt));
+                        });
+                });
+            });
+    }
+
     public function with(): array
     {
-        $instId = auth()->user()->institution_id;
         $user = auth()->user();
-        $isSuperAdmin = $user->hasRole('Super Admin');
-        $isInstAdmin = $user->hasRole('Institutional Admin');
-        $scopedDeptIds = array_unique(array_merge(
-            $user->getScopedModelIds('Head of Department (HOD)', Department::class),
-            $user->getScopedModelIds('Academic Secretary', Department::class),
-            $user->getScopedModelIds('Exam Officer', Department::class)
-        ));
-        $isRestrictedLecturer = !$isSuperAdmin && !$isInstAdmin && empty($scopedDeptIds);
+        $scope = $this->accessScope();
+        $isSuperAdmin = $scope['isSuperAdmin'];
+        $scopedDeptIds = $scope['scopedDeptIds'];
+        $isRestrictedLecturer = $scope['isRestrictedLecturer'];
+        $canSwitchInstitution = $isSuperAdmin || ! $user->institution_id;
+
+        $tableInstId = $canSwitchInstitution
+            ? ($this->filter_institution_id !== '' ? (int) $this->filter_institution_id : null)
+            : $user->institution_id;
+
+        $modalInstId = $canSwitchInstitution
+            ? ($this->modal_institution_id !== '' ? (int) $this->modal_institution_id : null)
+            : $user->institution_id;
+
+        $search = trim($this->search);
 
         return [
-            'exams' => CbtExam::where('institution_id', $instId)
-                ->with(['course', 'academicSession', 'semester'])
+            'canSwitchInstitution' => $canSwitchInstitution,
+            'institutions' => $canSwitchInstitution ? Institution::orderBy('name')->get() : collect(),
+            'exams' => CbtExam::query()
+                ->with(['institution', 'course.institution', 'academicSession', 'semester'])
                 ->withCount('questions')
-                ->when($this->filter_status, fn($q) => $q->where('status', $this->filter_status))
-                ->when($this->search, function ($q) {
-                    $q->where(function ($sq) {
-                        $sq->where('title', 'like', "%{$this->search}%")
-                            ->orWhereHas('course', fn ($cq) => $cq->where('course_code', 'like', "%{$this->search}%"));
+                ->when($tableInstId, fn ($q) => $q->where('institution_id', $tableInstId))
+                ->when($this->filter_status !== '', fn ($q) => $q->where('status', $this->filter_status))
+                ->when($this->filter_session_id !== '', fn ($q) => $q->where('academic_session_id', (int) $this->filter_session_id))
+                ->when($this->filter_table_program_id !== '' || $this->filter_table_level !== '', function ($q) {
+                    $q->whereHas('course', fn ($cq) => $this->applyCourseProgramLevelFilters(
+                        $cq,
+                        $this->filter_table_program_id,
+                        $this->filter_table_level
+                    ));
+                })
+                ->when($search !== '', function ($q) use ($search) {
+                    $q->where(function ($sq) use ($search) {
+                        $sq->where('title', 'like', "%{$search}%")
+                            ->orWhereHas('course', function ($cq) use ($search) {
+                                $cq->where('course_code', 'like', "%{$search}%")
+                                    ->orWhere('title', 'like', "%{$search}%");
+                            })
+                            ->orWhereHas('academicSession', fn ($aq) => $aq->where('name', 'like', "%{$search}%"));
                     });
                 })
                 ->when($isRestrictedLecturer, function ($q) use ($user) {
@@ -465,18 +648,29 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
                             ->where('user_id', $user->id);
                     });
                 })
-                ->when(!empty($scopedDeptIds), function ($q) use ($scopedDeptIds) {
+                ->when(! empty($scopedDeptIds), function ($q) use ($scopedDeptIds) {
                     $q->whereHas('course', function ($cq) use ($scopedDeptIds) {
                         $cq->whereIn('department_id', $scopedDeptIds);
                     });
                 })
                 ->latest()
                 ->paginate(15),
-            'programs' => Program::where('institution_id', $instId)->get(),
-            'sessions' => AcademicSession::all(),
-            'availableCourses' => Course::where('institution_id', $instId)
-                ->when($this->filter_program_id, fn($q) => $q->where('program_id', $this->filter_program_id))
-                ->when($this->filter_level, fn($q) => $q->where('level', $this->filter_level))
+            'tablePrograms' => Program::query()
+                ->when($tableInstId, fn ($q) => $q->where('institution_id', $tableInstId))
+                ->when(! empty($scopedDeptIds), fn ($q) => $q->whereIn('department_id', $scopedDeptIds))
+                ->orderBy('name')
+                ->get(),
+            'programs' => Program::query()
+                ->when($modalInstId, fn ($q) => $q->where('institution_id', $modalInstId))
+                ->when(! empty($scopedDeptIds), fn ($q) => $q->whereIn('department_id', $scopedDeptIds))
+                ->orderBy('name')
+                ->get(),
+            'sessions' => AcademicSession::orderByDesc('id')->get(),
+            'levels' => [100, 200, 300],
+            'availableCourses' => Course::query()
+                ->with('institution')
+                ->when($modalInstId, fn ($q) => $q->where('institution_id', $modalInstId))
+                ->tap(fn ($q) => $this->applyCourseProgramLevelFilters($q, $this->filter_program_id, $this->filter_level))
                 ->when($isRestrictedLecturer, function ($q) use ($user) {
                     $q->whereIn('id', function ($sub) use ($user) {
                         $sub->select('course_id')
@@ -484,7 +678,7 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
                             ->where('user_id', $user->id);
                     });
                 })
-                ->when(!empty($scopedDeptIds), fn($q) => $q->whereIn('department_id', $scopedDeptIds))
+                ->when(! empty($scopedDeptIds), fn ($q) => $q->whereIn('department_id', $scopedDeptIds))
                 ->orderBy('semester')
                 ->orderBy('course_code')
                 ->get(),
@@ -502,24 +696,66 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
         </div>
         @can('cbt_exams.create')
             <div class="flex-shrink-0">
-                <flux:button variant="primary" icon="plus" wire:click="$set('showModal', true)">{{ __('New Examination') }}
+                <flux:button variant="primary" icon="plus" wire:click="create">{{ __('New Examination') }}
                 </flux:button>
             </div>
         @endcan
     </div>
 
-    <div class="mb-8 flex flex-col md:flex-row md:items-center gap-4">
-        <flux:input wire:model.live.debounce.300ms="search" icon="magnifying-glass"
-            placeholder="{{ __('Search exams by title or course code...') }}" class="w-full md:max-w-md" />
-        <div class="w-full md:w-48">
-            <flux:select wire:model.live="filter_status">
-                <option value="">{{ __('All Statuses') }}</option>
-                <option value="active">{{ __('Active') }}</option>
-                <option value="draft">{{ __('Draft') }}</option>
+    <div class="mb-8 space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+            <div class="sm:col-span-2 {{ $canSwitchInstitution ? '' : 'lg:col-span-2' }}">
+                <flux:input wire:model.live.debounce.300ms="search" icon="magnifying-glass" :label="__('Search')"
+                    placeholder="{{ __('Search by title, course code, or session...') }}" />
+            </div>
+
+            @if($canSwitchInstitution)
+                <flux:select wire:model.live="filter_institution_id" :label="__('Institution')">
+                    <option value="">{{ __('All Institutions') }}</option>
+                    @foreach ($institutions as $institution)
+                        <option value="{{ $institution->id }}">{{ $institution->acronym ?: $institution->name }}</option>
+                    @endforeach
+                </flux:select>
+            @endif
+
+            <flux:select wire:model.live="filter_session_id" :label="__('Session')">
+                <option value="">{{ __('All Sessions') }}</option>
+                @foreach ($sessions as $session)
+                    <option value="{{ $session->id }}">{{ $session->name }}</option>
+                @endforeach
             </flux:select>
+
+            <flux:select wire:model.live="filter_table_program_id" :label="__('Program')">
+                <option value="">{{ __('All Programs') }}</option>
+                @foreach ($tablePrograms as $program)
+                    <option value="{{ $program->id }}">{{ $program->acronym ? $program->acronym . ' - ' : '' }}{{ $program->name }}</option>
+                @endforeach
+            </flux:select>
+
+            <div class="grid grid-cols-2 gap-3 {{ $canSwitchInstitution ? '' : 'lg:col-span-2' }}">
+                <flux:select wire:model.live="filter_table_level" :label="__('Level')">
+                    <option value="">{{ __('All Levels') }}</option>
+                    @foreach ($levels as $lvl)
+                        <option value="{{ $lvl }}">{{ $lvl }}L</option>
+                    @endforeach
+                </flux:select>
+
+                <flux:select wire:model.live="filter_status" :label="__('Status')">
+                    <option value="">{{ __('All Statuses') }}</option>
+                    <option value="active">{{ __('Active') }}</option>
+                    <option value="draft">{{ __('Draft') }}</option>
+                </flux:select>
+            </div>
         </div>
-        <flux:spacer class="hidden md:block" />
-        <div class="flex items-center gap-2">
+
+        <div class="flex items-center justify-between gap-2">
+            <div>
+                @if($search !== '' || $filter_status !== '' || $filter_institution_id !== '' || $filter_session_id !== '' || $filter_table_program_id !== '' || $filter_table_level !== '')
+                    <flux:button size="xs" variant="ghost" icon="x-mark" wire:click="resetFilters">
+                        {{ __('Clear Filters') }}
+                    </flux:button>
+                @endif
+            </div>
             <flux:badge color="zinc" variant="outline">{{ $exams->total() }} {{ __('Total Exams') }}</flux:badge>
         </div>
     </div>
@@ -545,20 +781,29 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
                                 <flux:table.cell>
                                     <div class="flex flex-col">
                                         <span class="font-bold text-zinc-900 dark:text-white">{{ $exam->title }}</span>
-                                        @if($exam->exam_date)
-                                            <span class="text-sm text-zinc-500">{{ $exam->exam_date->format('M d, Y') }} ({{ $exam->course->course_code }})</span>
-                                        @else
-                                            <span class="text-xs text-zinc-400 italic">{{ __('Not Scheduled') }}</span>
-                                        @endif
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            @if($exam->exam_date)
+                                                <span class="text-sm text-zinc-500">{{ $exam->exam_date->format('M d, Y') }} ({{ $exam->course?->course_code }})</span>
+                                            @else
+                                                <span class="text-xs text-zinc-400 italic">{{ __('Not Scheduled') }}@if($exam->course?->course_code) ({{ $exam->course->course_code }})@endif</span>
+                                            @endif
+                                            @if($canSwitchInstitution && $exam->institution)
+                                                <flux:badge size="sm" color="zinc" variant="outline">{{ $exam->institution->acronym ?: $exam->institution->name }}</flux:badge>
+                                            @endif
+                                        </div>
 
                                     </div>
                                 </flux:table.cell>
 
                                 <flux:table.cell>
                                     <div class="flex flex-col">
-                                        <span class="text-sm text-zinc-900 dark:text-white">{{ $exam->academicSession->name }}</span>
-                                        <span class="text-xs text-zinc-500 capitalize">{{ $exam->semester->name }}
-                                            {{ __('Semester') }}</span>
+                                        <span class="text-sm text-zinc-900 dark:text-white">{{ $exam->academicSession?->name }}</span>
+                                        <span class="text-xs text-zinc-500">
+                                            @if($exam->course?->level)
+                                                <span class="font-medium text-zinc-700 dark:text-zinc-300">{{ $exam->course->level }}L</span> &middot;
+                                            @endif
+                                            <span class="capitalize">{{ $exam->semester?->name }} {{ __('Semester') }}</span>
+                                        </span>
                                     </div>
                                 </flux:table.cell>
 
@@ -636,13 +881,13 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
                             </flux:table.row>
             @empty
                 <flux:table.row>
-                    <flux:table.cell colspan="7" class="text-center py-20 text-zinc-500">
+                    <flux:table.cell colspan="6" class="text-center py-20 text-zinc-500">
                         <flux:icon icon="clipboard-document-list" class="size-12 mx-auto mb-4 opacity-20" />
                         <p class="font-medium text-zinc-800 dark:text-zinc-200">{{ __('No Examinations Found') }}</p>
                         <p class="text-sm text-zinc-500 mt-1">
                             {{ __('Get started by creating your first exam configuration.') }}</p>
                         @can('cbt_exams.create')
-                            <flux:button variant="ghost" size="sm" class="mt-4" wire:click="$set('showModal', true)">
+                            <flux:button variant="ghost" size="sm" class="mt-4" wire:click="create">
                                 {{ __('Create Exam') }}</flux:button>
                         @endcan
                     </flux:table.cell>
@@ -685,7 +930,15 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
                         {{ __('Course Selection Cascade') }}</flux:heading>
                 </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div class="grid grid-cols-1 {{ $canSwitchInstitution ? 'sm:grid-cols-3' : 'sm:grid-cols-2' }} gap-4">
+                    @if($canSwitchInstitution)
+                        <flux:select label="{{ __('Institution') }}" wire:model.live="modal_institution_id">
+                            <option value="">{{ __('All Institutions') }}</option>
+                            @foreach ($institutions as $institution)
+                                <option value="{{ $institution->id }}">{{ $institution->acronym ?: $institution->name }}</option>
+                            @endforeach
+                        </flux:select>
+                    @endif
                     <flux:select label="{{ __('Program') }}" wire:model.live="filter_program_id">
                         <option value="">{{ __('All Programs') }}</option>
                         @foreach ($programs as $program)
@@ -694,7 +947,7 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
                     </flux:select>
                     <flux:select label="{{ __('Level') }}" wire:model.live="filter_level">
                         <option value="">{{ __('All Levels') }}</option>
-                        @foreach ([100, 200, 300] as $lvl)
+                        @foreach ($levels as $lvl)
                             <option value="{{ $lvl }}">{{ $lvl }}</option>
                         @endforeach
                     </flux:select>
@@ -703,7 +956,7 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
                 <flux:select label="{{ __('Target Course') }}" wire:model="course_id" required>
                     <option value="">{{ __('-- Select Course --') }}</option>
                     @foreach ($availableCourses->sortBy(['semester', 'course_code']) as $course)
-                        <option value="{{ $course->id }}">{{ $course->course_code }} - {{ $course->title }} ({{ $course->semester }})</option>
+                        <option value="{{ $course->id }}">@if($canSwitchInstitution && !$modal_institution_id && $course->institution)[{{ $course->institution->acronym ?: $course->institution->name }}] @endif{{ $course->course_code }} - {{ $course->title }} ({{ $course->level }}L &middot; {{ __('Sem') }} {{ $course->semester }})</option>
                     @endforeach
                 </flux:select>
             </div>
@@ -734,7 +987,7 @@ new #[Layout('layouts.app')] #[Title('CBT Examinations')] class extends Componen
             </div>
 
             <div class="flex gap-2 justify-end pt-4 border-t border-zinc-100 dark:border-zinc-800">
-                <flux:button wire:click="showModal = false">{{ __('Discard Changes') }}</flux:button>
+                <flux:button wire:click="closeModal">{{ __('Discard Changes') }}</flux:button>
                 <flux:button variant="primary" type="submit">{{ __('Save Examination') }}</flux:button>
             </div>
         </form>

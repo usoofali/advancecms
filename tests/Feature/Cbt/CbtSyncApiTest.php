@@ -217,3 +217,65 @@ it('falls back to pivot program when course program_id is null during packaging'
         'acronym' => 'DST',
     ]);
 });
+
+it('uses course level instead of entry_level 100 when packaging eligible students', function (): void {
+    $institution = Institution::factory()->create();
+    $department = Department::factory()->for($institution)->create();
+    $program = Program::factory()->create([
+        'institution_id' => $institution->id,
+        'department_id' => $department->id,
+        'status' => 'active',
+    ]);
+    $session = AcademicSession::factory()->create(['name' => '2025/2026', 'status' => 'active']);
+    $semester = Semester::factory()->create(['academic_session_id' => $session->id]);
+
+    $course = Course::factory()->create([
+        'institution_id' => $institution->id,
+        'department_id' => $department->id,
+        'program_id' => $program->id,
+        'course_code' => 'MLT301',
+        'level' => 300,
+    ]);
+
+    $student = Student::factory()->create([
+        'institution_id' => $institution->id,
+        'program_id' => $program->id,
+        'admission_year' => 2023,
+        'entry_level' => 100,
+    ]);
+
+    CourseRegistration::create([
+        'institution_id' => $institution->id,
+        'student_id' => $student->id,
+        'course_id' => $course->id,
+        'academic_session_id' => $session->id,
+        'semester_id' => $semester->id,
+        'status' => 'registered',
+        'is_carryover' => false,
+    ]);
+
+    $exam = CbtExam::create([
+        'uuid' => (string) Str::uuid(),
+        'institution_id' => $institution->id,
+        'course_id' => $course->id,
+        'academic_session_id' => $session->id,
+        'semester_id' => $semester->id,
+        'title' => 'Clinical Chemistry III',
+        'duration_minutes' => 60,
+        'total_questions' => 40,
+        'pass_mark' => 40.00,
+        'status' => 'active',
+    ]);
+
+    $package = (new ExamPackagingService)->createPackage($exam);
+    expect($package['success'])->toBeTrue();
+
+    $zip = new ZipArchive;
+    expect($zip->open($package['path']))->toBeTrue();
+    $manifest = json_decode($zip->getFromName('manifest.json'), true);
+    $zip->close();
+    @unlink($package['path']);
+
+    expect($manifest['students'])->toHaveCount(1);
+    expect($manifest['students'][0]['level'])->toBe('300');
+});

@@ -186,12 +186,21 @@ class ExamPackagingService
                     ]);
                 }
 
+                $pivotLevel = $exam->course?->programs
+                    ?->firstWhere('id', $student->program_id)
+                    ?->pivot
+                    ?->level;
+                $courseLevel = $pivotLevel ?? $exam->course?->level;
+                $sessionLevel = $exam->academicSession
+                    ? $student->currentLevel($exam->academicSession)
+                    : null;
+
                 return [
                     'matric_no' => $student->matric_number,
                     'name' => $student->full_name,
                     'pin' => $profile->cbt_pin,
                     'program_id' => $student->program_id,
-                    'level' => (string) ($reg->level ?? $student->entry_level ?? $exam->course->level ?? '100'),
+                    'level' => (string) ($reg->level ?? $courseLevel ?? $sessionLevel ?? $student->entry_level ?? '100'),
                 ];
             })
             ->toArray();

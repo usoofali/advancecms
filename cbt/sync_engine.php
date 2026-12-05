@@ -135,6 +135,7 @@ function pull_exams()
     }
 
     log_sync('pull', 'success', "Successfully pulled $count exam packages.", ['exams' => $exam_list]);
+    reconcile_student_levels_from_exams($pdo);
 
     return [
         'success' => true,
@@ -142,6 +143,38 @@ function pull_exams()
         'programs_synced' => $programSync['count'] ?? 0,
         'programs_warning' => $programSync['success'] ? null : ($programSync['message'] ?? null),
     ];
+}
+
+function reconcile_student_levels_from_exams(PDO $pdo, array $userIds = [])
+{
+    ensure_sync_schema($pdo);
+
+    $params = [];
+    $filterSql = '';
+    if (! empty($userIds)) {
+        $userIds = array_values(array_unique(array_map('intval', $userIds)));
+        $placeholders = implode(',', array_fill(0, count($userIds), '?'));
+        $filterSql = " AND u.user_id IN ($placeholders)";
+        $params = $userIds;
+    }
+
+    $sql = "
+        UPDATE users u
+        JOIN (
+            SELECT es.user_id, CAST(MAX(CAST(e.level AS UNSIGNED)) AS CHAR) AS resolved_level
+            FROM exam_students es
+            JOIN exams e ON e.id = es.exam_id
+            WHERE e.level IS NOT NULL AND TRIM(e.level) != '' AND CAST(e.level AS UNSIGNED) > 0
+            GROUP BY es.user_id
+        ) lvl ON lvl.user_id = u.user_id
+        SET u.level = lvl.resolved_level
+        WHERE u.role = 'student' AND u.level != lvl.resolved_level{$filterSql}
+    ";
+
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+
+    return $stmt->rowCount();
 }
 
 function process_manifest($data, $pdo)
@@ -216,9 +249,13 @@ function process_manifest($data, $pdo)
     $pdo->prepare('DELETE FROM exam_students WHERE exam_id = ?')->execute([$localExamId]);
     $stmtEligible = $pdo->prepare('INSERT IGNORE INTO exam_students (exam_id, user_id) VALUES (?, ?)');
 
+    $syncedUserIds = [];
+    $courseLevel = trim((string) ($exam['level'] ?? ''));
+
     foreach ($data['students'] as $s) {
         $studentDept = $s['program_id'] ?? ($exam['dept'] ?? 1);
-        $studentLevel = $s['level'] ?? ($exam['level'] ?? '100');
+        $manifestStudentLevel = trim((string) ($s['level'] ?? ''));
+        $studentLevel = $courseLevel !== '' ? $courseLevel : ($manifestStudentLevel !== '' ? $manifestStudentLevel : '100');
 
         $stmtCheckWithSession->execute([$s['matric_no'], $examSemester, $examSession]);
         $localUserId = $stmtCheckWithSession->fetchColumn();
@@ -237,6 +274,11 @@ function process_manifest($data, $pdo)
         }
 
         $stmtEligible->execute([$localExamId, $localUserId]);
+        $syncedUserIds[] = $localUserId;
+    }
+
+    if (! empty($syncedUserIds)) {
+        reconcile_student_levels_from_exams($pdo, $syncedUserIds);
     }
 }
 

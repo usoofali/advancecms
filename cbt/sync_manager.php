@@ -26,6 +26,11 @@ if (isset($_GET['action'])) {
         $result = push_results();
         $message = $result['success'] ? "Successfully pushed results for {$result['count']} exams to CMS." : $result['message'];
         $messageType = $result['success'] ? 'success' : 'danger';
+    } elseif ($_GET['action'] === 'sync_levels') {
+        $updated = reconcile_student_levels_from_exams($pdo);
+        log_sync('levels', 'success', "Reconciled levels for {$updated} student record(s) from synced exams.");
+        $message = "Reconciled student levels from synced exams ({$updated} record(s) updated).";
+        $messageType = 'success';
     }
 }
 
@@ -167,10 +172,15 @@ require 'admin_layout.php';
 <div class="row g-4">
     <div class="col-lg-8">
         <div class="glass-card p-4">
-            <h5 class="fw-bold mb-4 d-flex align-items-center gap-2">
-                <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 8v4l3 3m6-3a9 9 0 1 1-18 0 9 9 0 0 1 18 0z"></path></svg>
-                Sync History Log
-            </h5>
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+                <h5 class="fw-bold mb-0 d-flex align-items-center gap-2">
+                    <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 8v4l3 3m6-3a9 9 0 1 1-18 0 9 9 0 0 1 18 0z"></path></svg>
+                    Sync History Log
+                </h5>
+                <a href="?action=sync_levels" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-bold">
+                    Fix Student Levels from Exams
+                </a>
+            </div>
             <div class="table-responsive">
                 <table class="table table-hover align-middle mb-0">
                     <thead class="bg-light">

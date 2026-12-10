@@ -18,6 +18,7 @@ new #[Layout('layouts.app')] #[Title('Courses')] class extends Component {
 
     public string $search = '';
     public ?int $institutionId = null;
+    public ?int $importInstitutionId = null;
     public ?int $departmentId = null;
     public ?int $programId = null;
     public ?int $level = null;
@@ -78,6 +79,7 @@ new #[Layout('layouts.app')] #[Title('Courses')] class extends Component {
 
     public function updatedInstitutionId(): void
     {
+        $this->importInstitutionId = $this->institutionId;
         $this->departmentId = null;
         $this->programId = null;
         $this->resetPage();
@@ -107,18 +109,36 @@ new #[Layout('layouts.app')] #[Title('Courses')] class extends Component {
     public function export(): \Symfony\Component\HttpFoundation\StreamedResponse
     {
         Gate::authorize('courses.export');
-        return (new CoursesExport(auth()->user()->institution_id))->download();
+        $institutionId = auth()->user()->institution_id ?: $this->institutionId;
+
+        return (new CoursesExport($institutionId))->download();
     }
 
     public function import(): void
     {
         Gate::authorize('courses.import');
-        $this->validate(['importFile' => ['required', 'file', 'mimes:csv,txt,xlsx,xls', 'max:5120']]);
+
+        $institutionId = auth()->user()->institution_id ?: ($this->importInstitutionId ?: $this->institutionId);
+
+        if (! $institutionId) {
+            $msg = __('Please select an institution before importing.');
+            $this->addError('importInstitutionId', $msg);
+            $this->dispatch('notify', [
+                'type' => 'error',
+                'message' => $msg,
+            ]);
+
+            return;
+        }
+
+        $this->validate([
+            'importFile' => ['required', 'file', 'mimes:csv,txt,xlsx,xls', 'max:5120'],
+        ]);
 
         $this->importFailures = [];
         $this->importedCount = 0;
 
-        $importer = new CoursesImport(auth()->user()->institution_id);
+        $importer = new CoursesImport($institutionId);
         $importer->import($this->importFile->getRealPath());
 
         $this->importedCount = $importer->imported;
@@ -369,6 +389,19 @@ new #[Layout('layouts.app')] #[Title('Courses')] class extends Component {
                     </a>
                 </flux:subheading>
             </div>
+
+            @if (!auth()->user()->institution_id)
+                <flux:field>
+                    <flux:label>{{ __('Institution') }}</flux:label>
+                    <flux:select wire:model="importInstitutionId" required>
+                        <flux:select.option value="">{{ __('Select institution...') }}</flux:select.option>
+                        @foreach ($institutions as $institution)
+                            <flux:select.option :value="$institution->id">{{ $institution->name }}</flux:select.option>
+                        @endforeach
+                    </flux:select>
+                    <flux:error name="importInstitutionId" />
+                </flux:field>
+            @endif
 
             <flux:input type="file" wire:model="importFile" accept=".csv,.xlsx,.xls" :label="__('File (Excel or CSV)')" />
             <flux:error name="importFile" />

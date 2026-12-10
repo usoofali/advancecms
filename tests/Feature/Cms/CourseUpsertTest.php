@@ -12,6 +12,7 @@ use App\Models\Semester;
 use App\Models\User;
 use Database\Seeders\RbacSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -216,4 +217,41 @@ test('course show page renders allocated lecturers and registered students in pa
         ->assertSuccessful()
         ->assertSee('CSC201')
         ->assertSee('Dr. Ada Lovelace');
+});
+
+test('super admin without institution_id must select an institution and can import courses cleanly', function () {
+    $institution = Institution::factory()->create();
+    $department = Department::factory()->for($institution)->create();
+    Program::factory()->for($institution)->for($department)->create(['acronym' => 'CS']);
+
+    $superAdmin = User::factory()->withRole('Super Admin')->create([
+        'institution_id' => null,
+    ]);
+
+    $csvContent = "course_code,title,credit_unit,level,semester,program_acronym,course_type,status\n";
+    $csvContent .= "CSC105,ALGORITHMS AND DATA,3,100,1,CS,core,active\n";
+    $file = UploadedFile::fake()->createWithContent('courses.csv', $csvContent);
+
+    // Without institution selected, shows validation/notify error instead of throwing TypeError
+    Livewire::actingAs($superAdmin)
+        ->test('pages::cms.courses.index')
+        ->set('importFile', $file)
+        ->call('import')
+        ->assertHasErrors(['importInstitutionId'])
+        ->assertDispatched('notify', fn ($name, $params) => ($params[0]['type'] ?? $params['type'] ?? null) === 'error');
+
+    expect(Course::where('course_code', 'CSC105')->exists())->toBeFalse();
+
+    // Selecting importInstitutionId succeeds
+    $file2 = UploadedFile::fake()->createWithContent('courses.csv', $csvContent);
+
+    Livewire::actingAs($superAdmin)
+        ->test('pages::cms.courses.index')
+        ->set('importInstitutionId', $institution->id)
+        ->set('importFile', $file2)
+        ->call('import')
+        ->assertHasNoErrors()
+        ->assertSet('importedCount', 1);
+
+    expect(Course::where('institution_id', $institution->id)->where('course_code', 'CSC105')->exists())->toBeTrue();
 });

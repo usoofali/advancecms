@@ -84,6 +84,12 @@ new #[Layout('layouts.app')] #[Title('Add Student')] class extends Component {
         if (auth()->user()->institution_id) {
             $this->institution_id = auth()->user()->institution_id;
         }
+
+        $activeSession = \App\Models\AcademicSession::active()->orderByDesc('name')->first();
+        if ($activeSession) {
+            $this->session_id = $activeSession->id;
+            $this->updatedSessionId();
+        }
     }
 
     public function save(): void
@@ -92,6 +98,7 @@ new #[Layout('layouts.app')] #[Title('Add Student')] class extends Component {
 
         $this->first_name = strtoupper(str_replace("'", "", $this->first_name));
         $this->last_name = strtoupper(str_replace("'", "", $this->last_name));
+        $this->entry_level = 100;
 
         $validated = $this->validate([
             'institution_id' => ['required', 'exists:institutions,id'],
@@ -107,7 +114,7 @@ new #[Layout('layouts.app')] #[Title('Add Student')] class extends Component {
             'next_of_kin_phone' => ['nullable', 'string', 'max:255'],
             'next_of_kin_address' => ['nullable', 'string', 'max:500'],
             'session_id' => ['required', 'exists:academic_sessions,id'],
-            'entry_level' => ['required', 'integer', 'multiple_of:100', 'min:100', 'max:600'],
+            'entry_level' => ['required', 'integer', 'in:100'],
             'status' => ['required', 'in:active,suspended,withdrawn,graduated,deceased'],
             'photo' => ['nullable', 'image', 'max:1024'], // 1MB Max
         ]);
@@ -217,7 +224,9 @@ new #[Layout('layouts.app')] #[Title('Add Student')] class extends Component {
                     <flux:select wire:model.live="session_id" :label="__('Admission Session')" required>
                         <flux:select.option value="">{{ __('Select session...') }}</flux:select.option>
                         @foreach (\App\Models\AcademicSession::orderByDesc('name')->get() as $session)
-                            <flux:select.option :value="$session->id">{{ $session->name }}</flux:select.option>
+                            <flux:select.option :value="$session->id">
+                                {{ $session->name }}{{ $session->status === 'active' ? ' (' . __('Current / Active') . ')' : '' }}
+                            </flux:select.option>
                         @endforeach
                     </flux:select>
 
@@ -229,9 +238,8 @@ new #[Layout('layouts.app')] #[Title('Add Student')] class extends Component {
                         </flux:select>
                     @endif
 
-                    <flux:select wire:model="entry_level" :label="__('Entry Level')">
+                    <flux:select wire:model="entry_level" :label="__('Entry Level')" disabled>
                         <flux:select.option value="100">100</flux:select.option>
-                        <flux:select.option value="200">200</flux:select.option>
                     </flux:select>
                 </div>
 

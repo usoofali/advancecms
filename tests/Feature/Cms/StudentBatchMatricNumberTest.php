@@ -273,3 +273,53 @@ it('filters students by batch in students directory', function (): void {
         ->assertSee($studentA->full_name)
         ->assertDontSee($studentB->full_name);
 });
+
+it('defaults entry level to 100, disables editing on create form, and enforces 100 on save', function (): void {
+    $institution = Institution::factory()->create(['acronym' => 'ADV']);
+    $department = Department::factory()->create(['institution_id' => $institution->id]);
+    $program = Program::factory()->create([
+        'institution_id' => $institution->id,
+        'department_id' => $department->id,
+        'acronym' => 'SFT',
+    ]);
+
+    $inactiveSession = AcademicSession::create([
+        'name' => '2024/2025',
+        'status' => 'closed',
+        'has_batches' => false,
+    ]);
+
+    $session = AcademicSession::create([
+        'name' => '2025/2026',
+        'status' => 'active',
+        'has_batches' => false,
+    ]);
+
+    $admin = User::factory()
+        ->for($institution)
+        ->withRole('Institutional Admin')
+        ->create();
+
+    $this->actingAs($admin);
+
+    Livewire::test('pages::cms.students.create')
+        ->assertSet('entry_level', 100)
+        ->assertSet('session_id', $session->id)
+        ->assertSee('2025/2026 (Current / Active)')
+        ->assertDontSee('2024/2025 (Current / Active)')
+        ->assertSee('wire:model="entry_level"', false)
+        ->assertSee('disabled', false)
+        ->set('department_id', $department->id)
+        ->set('program_id', $program->id)
+        ->set('session_id', $session->id)
+        ->set('first_name', 'Amina')
+        ->set('last_name', 'Bello')
+        ->set('gender', 'female')
+        ->set('entry_level', 200)
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $student = Student::where('first_name', 'AMINA')->where('last_name', 'BELLO')->first();
+    expect($student)->not->toBeNull()
+        ->and((int) $student->entry_level)->toBe(100);
+});

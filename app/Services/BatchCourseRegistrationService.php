@@ -57,7 +57,14 @@ class BatchCourseRegistrationService
         ): void {
             foreach ($students as $student) {
                 $studentsProcessed++;
-                $currentLevel = $student->currentLevel($session);
+
+                if (! $student->isEligibleForSessionRegistration($session)) {
+                    $skipped++;
+
+                    continue;
+                }
+
+                $currentLevel = $student->levelInSession($session);
 
                 $existingCourseIds = CourseRegistration::query()
                     ->where('student_id', $student->id)

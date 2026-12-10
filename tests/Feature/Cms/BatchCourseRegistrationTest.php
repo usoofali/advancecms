@@ -433,3 +433,138 @@ it('populates department and program options in the batch modal for super admins
         ->assertSee($f['department']->name)
         ->assertSee($f['program']->acronym ?: $f['program']->name);
 });
+
+it('excludes future-cohort students and registers only the matching session level when targeting a previous session', function (): void {
+    $institution = Institution::factory()->create();
+    $department = Department::factory()->for($institution)->create();
+    $program = Program::factory()->create([
+        'institution_id' => $institution->id,
+        'department_id' => $department->id,
+        'duration_years' => 3,
+    ]);
+
+    $session2025 = AcademicSession::factory()->create([
+        'name' => '2025/2026',
+        'start_date' => '2025-09-01',
+        'end_date' => '2026-07-01',
+        'status' => 'closed',
+    ]);
+    $semester2025 = Semester::factory()->create([
+        'academic_session_id' => $session2025->id,
+        'name' => 'first',
+    ]);
+
+    $session2026 = AcademicSession::factory()->create([
+        'name' => '2026/2027',
+        'start_date' => '2026-09-01',
+        'end_date' => '2027-07-01',
+        'status' => 'active',
+    ]);
+    Semester::factory()->create([
+        'academic_session_id' => $session2026->id,
+        'name' => 'first',
+    ]);
+
+    $course100 = Course::factory()->create([
+        'institution_id' => $institution->id,
+        'department_id' => $department->id,
+        'program_id' => $program->id,
+        'level' => 100,
+        'semester' => 1,
+        'course_code' => 'CSC101',
+        'status' => 'active',
+    ]);
+
+    $course200 = Course::factory()->create([
+        'institution_id' => $institution->id,
+        'department_id' => $department->id,
+        'program_id' => $program->id,
+        'level' => 200,
+        'semester' => 1,
+        'course_code' => 'CSC201',
+        'status' => 'active',
+    ]);
+
+    // Current 100L student admitted in 2026/2027 (did NOT exist in 2025/2026)
+    $current100Student = Student::factory()->create([
+        'institution_id' => $institution->id,
+        'program_id' => $program->id,
+        'entry_level' => 100,
+        'admission_year' => 2026,
+        'status' => 'active',
+        'first_name' => 'Future',
+        'last_name' => 'Entrant',
+        'email' => null,
+    ]);
+
+    // Current 200L student admitted in 2025/2026 (was 100L in 2025/2026)
+    $current200Student = Student::factory()->create([
+        'institution_id' => $institution->id,
+        'program_id' => $program->id,
+        'entry_level' => 100,
+        'admission_year' => 2025,
+        'status' => 'active',
+        'first_name' => 'Prior',
+        'last_name' => 'Cohort',
+        'email' => null,
+    ]);
+
+    // Student admitted in 2022/2023 -> 2025/2026 would be 400L > 3-year duration (300L max)
+    $overDurationStudent = Student::factory()->create([
+        'institution_id' => $institution->id,
+        'program_id' => $program->id,
+        'entry_level' => 100,
+        'admission_year' => 2022,
+        'status' => 'active',
+        'first_name' => 'Graduated',
+        'last_name' => 'Cohort',
+        'email' => null,
+    ]);
+
+    // Direct service call skips current100Student (2026 entry) and overDurationStudent (400L > 3yr), registers ONLY 100L for current200Student
+    $service = app(BatchCourseRegistrationService::class);
+    $metrics = $service->registerChunk(
+        studentIds: [$current100Student->id, $current200Student->id, $overDurationStudent->id],
+        institutionId: $institution->id,
+        sessionId: $session2025->id,
+        semesterId: $semester2025->id,
+    );
+
+    expect($metrics)->toBe([
+        'students_processed' => 3,
+        'level_created' => 1,
+        'carryover_created' => 0,
+        'skipped' => 2,
+    ]);
+
+    expect(CourseRegistration::where('student_id', $current100Student->id)->count())->toBe(0)
+        ->and(CourseRegistration::where('student_id', $overDurationStudent->id)->count())->toBe(0)
+        ->and(CourseRegistration::where('student_id', $current200Student->id)->pluck('course_id')->all())->toBe([$course100->id])
+        ->and(CourseRegistration::where('student_id', $current200Student->id)->where('course_id', $course200->id)->exists())->toBeFalse();
+
+    // Livewire Batch modal filters out ineligible students for 2025/2026, and Individual form blocks pre-admission registration
+    $admin = User::factory()->for($institution)->withRole('Institutional Admin')->create();
+    $this->actingAs($admin);
+
+    $batchComponent = Livewire::test('pages::cms.students.registration')
+        ->call('openBatchModal')
+        ->set('batch_session_id', (string) $session2025->id)
+        ->set('batch_semester_id', (string) $semester2025->id);
+
+    expect($batchComponent->viewData('batchStudents')->pluck('id')->all())->toBe([$current200Student->id]);
+
+    $individualComponent = Livewire::test('pages::cms.students.registration')
+        ->set('student_id', $current100Student->id)
+        ->set('session_id', $session2025->id);
+
+    expect($individualComponent->viewData('isSessionEligible'))->toBeFalse()
+        ->and($individualComponent->viewData('availableCourses'))->toBeEmpty();
+
+    $individualComponent
+        ->set('selected_courses', [(string) $course100->id])
+        ->call('register')
+        ->assertHasErrors(['selected_courses'])
+        ->assertDispatched('notify', fn ($name, $params) => ($params[0]['type'] ?? $params['type'] ?? null) === 'error');
+
+    expect(CourseRegistration::where('student_id', $current100Student->id)->count())->toBe(0);
+});

@@ -94,7 +94,12 @@ new #[Layout('layouts.app')] #[Title('Course Registration')] class extends Compo
     protected function syncCarryovers(): void
     {
         if ($this->student_id && $this->session_id && $this->session_id !== 'null') {
-            $student = Student::find($this->student_id);
+            $student = Student::with('program')->find($this->student_id);
+            $session = AcademicSession::find($this->session_id);
+            if (! $student || ! $session || ! $student->isEligibleForSessionRegistration($session)) {
+                return;
+            }
+
             $semesters = Semester::where('academic_session_id', $this->session_id)->get();
             
             $allCarryoverIds = [];
@@ -129,8 +134,33 @@ new #[Layout('layouts.app')] #[Title('Course Registration')] class extends Compo
 
         // Admin view: We don't block registration even if closed, but we keep the status for awareness
 
+        // Verify student eligibility for the selected session (admission year & program duration)
+        $student = Student::with('program')->find($this->student_id);
+        $session = AcademicSession::find($this->session_id);
+
+        if ($student && $session && ! $student->isEligibleForSessionRegistration($session)) {
+            $message = ! $student->isEnrolledInSession($session)
+                ? __(':name (admitted :year) was not yet enrolled in the :session session.', [
+                    'name' => $student->full_name,
+                    'year' => $student->admission_year ?: __('N/A'),
+                    'session' => $session->name,
+                ])
+                : __(':name has exceeded their program duration (:years years) for the :session session.', [
+                    'name' => $student->full_name,
+                    'years' => $student->program?->duration_years,
+                    'session' => $session->name,
+                ]);
+
+            $this->addError('selected_courses', $message);
+            $this->dispatch('notify', [
+                'type' => 'error',
+                'message' => $message,
+            ]);
+
+            return;
+        }
+
         // Verify all mandatory carryover courses are included
-        $student = Student::find($this->student_id);
         $semesters = Semester::where('academic_session_id', $this->session_id)->get();
         
         $allCarryovers = collect();
@@ -350,6 +380,7 @@ new #[Layout('layouts.app')] #[Title('Course Registration')] class extends Compo
             ->with('program.department')
             ->where('institution_id', $instId)
             ->where('status', 'active')
+            ->enrolledInSession($session)
             ->when($deptId, fn ($q) => $q->whereHas('program', fn ($pq) => $pq->where('department_id', $deptId)))
             ->when($this->batch_program_id, fn ($q) => $q->where('program_id', $this->batch_program_id))
             ->when($this->batch_level, fn ($q) => $q->atLevel($this->batch_level, $session))
@@ -445,21 +476,32 @@ new #[Layout('layouts.app')] #[Title('Course Registration')] class extends Compo
         $registeredCourses = collect();
         $carryoverCourses = collect();
         $currentLevel = null;
+        $isSessionEligible = true;
+        $sessionEligibilityError = null;
 
         if ($student && $this->session_id && $this->session_id !== 'null') {
             $session = AcademicSession::find($this->session_id);
-            $currentLevel = $student->currentLevel($session);
+            $isSessionEligible = $session ? $student->isEligibleForSessionRegistration($session) : false;
+
+            if ($session && ! $isSessionEligible) {
+                $sessionEligibilityError = ! $student->isEnrolledInSession($session)
+                    ? __(':name (admitted :year) was not yet enrolled in the :session session.', [
+                        'name' => $student->full_name,
+                        'year' => $student->admission_year ?: __('N/A'),
+                        'session' => $session->name,
+                    ])
+                    : __(':name has exceeded their program duration (:years years) for the :session session.', [
+                        'name' => $student->full_name,
+                        'years' => $student->program?->duration_years,
+                        'session' => $session->name,
+                    ]);
+            }
+
+            $currentLevel = ($session && $isSessionEligible) ? $student->levelInSession($session) : null;
             $semesters = Semester::where('academic_session_id', $this->session_id)->get();
 
             foreach ($semesters as $semester) {
                 $semName = $semester->name === 'first' ? '1st' : '2nd';
-                
-                $allLevelCourses = Course::query()
-                    ->where('institution_id', $this->institution_id)
-                    ->where('program_id', $student->program_id)
-                    ->where('level', $currentLevel)
-                    ->where('semester', $semester->name === 'first' ? 1 : 2)
-                    ->get();
 
                 $registeredCourseIds = CourseRegistration::query()
                     ->where('institution_id', $this->institution_id)
@@ -469,32 +511,42 @@ new #[Layout('layouts.app')] #[Title('Course Registration')] class extends Compo
                     ->pluck('course_id')
                     ->toArray();
 
-                $semCarryovers = app(GradingService::class)->getCarryoverCourses(
-                    $student,
-                    (int) $this->institution_id,
-                    (int) $this->session_id,
-                    (int) $semester->id
-                );
+                if ($isSessionEligible && $currentLevel !== null) {
+                    $allLevelCourses = Course::query()
+                        ->where('institution_id', $this->institution_id)
+                        ->where('program_id', $student->program_id)
+                        ->where('level', $currentLevel)
+                        ->where('semester', $semester->name === 'first' ? 1 : 2)
+                        ->get();
 
-                $carryoverIds = $semCarryovers->pluck('id');
+                    $semCarryovers = app(GradingService::class)->getCarryoverCourses(
+                        $student,
+                        (int) $this->institution_id,
+                        (int) $this->session_id,
+                        (int) $semester->id
+                    );
 
-                $carryoverCourses = $carryoverCourses->merge($semCarryovers->map(function($c) use ($semName) {
-                    $arr = $c->toArray();
-                    $arr['semester_name'] = $semName;
-                    return $arr;
-                }));
-                
-                $available = $allLevelCourses
-                    ->whereNotIn('id', $registeredCourseIds)
-                    ->whereNotIn('id', $carryoverIds->all());
-                
-                $availableCourses = $availableCourses->merge($available->map(fn($c) => array_merge($c->toArray(), ['semester_name' => $semName])));
-                
+                    $carryoverIds = $semCarryovers->pluck('id');
+
+                    $carryoverCourses = $carryoverCourses->merge($semCarryovers->map(function ($c) use ($semName) {
+                        $arr = $c->toArray();
+                        $arr['semester_name'] = $semName;
+
+                        return $arr;
+                    }));
+
+                    $available = $allLevelCourses
+                        ->whereNotIn('id', $registeredCourseIds)
+                        ->whereNotIn('id', $carryoverIds->all());
+
+                    $availableCourses = $availableCourses->merge($available->map(fn ($c) => array_merge($c->toArray(), ['semester_name' => $semName])));
+                }
+
                 $allRegisteredInSem = Course::query()
                     ->whereIn('id', $registeredCourseIds)
                     ->get();
 
-                $registeredCourses = $registeredCourses->merge($allRegisteredInSem->map(fn($c) => array_merge($c->toArray(), ['semester_name' => $semName])));
+                $registeredCourses = $registeredCourses->merge($allRegisteredInSem->map(fn ($c) => array_merge($c->toArray(), ['semester_name' => $semName])));
             }
         }
 
@@ -518,22 +570,24 @@ new #[Layout('layouts.app')] #[Title('Course Registration')] class extends Compo
                 ->orderBy('last_name')
                 ->limit(50)
                 ->get(),
-            'sessions'          => AcademicSession::query()->orderByDesc('name')->get(),
-            'semesters'         => $this->session_id ? Semester::where('academic_session_id', $this->session_id)->get() : [],
-            'batchSemesters'    => $this->batch_session_id ? Semester::where('academic_session_id', $this->batch_session_id)->get() : collect(),
-            'batchDepartments'  => Department::query()
-                                    ->when($this->institution_id && $this->institution_id !== 'null', fn ($q) => $q->where('institution_id', $this->institution_id))
-                                    ->when($this->department_id, fn ($q) => $q->where('id', $this->department_id))
-                                    ->orderBy('name')->get(),
-            'batchPrograms'     => Program::query()
-                                    ->when($this->institution_id && $this->institution_id !== 'null', fn ($q) => $q->where('institution_id', $this->institution_id))
-                                    ->when($this->department_id ?: $this->batch_department_id, fn ($q, $d) => $q->where('department_id', $d))
-                                    ->orderBy('name')->get(),
-            'batchStudents'     => $this->showBatchModal ? $this->getBatchMatchingStudents() : collect(),
-            'carryoverCourses'  => $carryoverCourses,
-            'availableCourses'  => $availableCourses,
-            'registeredCourses' => $registeredCourses,
-            'currentLevel'      => $currentLevel,
+            'sessions'                => AcademicSession::query()->orderByDesc('name')->get(),
+            'semesters'               => $this->session_id ? Semester::where('academic_session_id', $this->session_id)->get() : [],
+            'batchSemesters'          => $this->batch_session_id ? Semester::where('academic_session_id', $this->batch_session_id)->get() : collect(),
+            'batchDepartments'        => Department::query()
+                                            ->when($this->institution_id && $this->institution_id !== 'null', fn ($q) => $q->where('institution_id', $this->institution_id))
+                                            ->when($this->department_id, fn ($q) => $q->where('id', $this->department_id))
+                                            ->orderBy('name')->get(),
+            'batchPrograms'           => Program::query()
+                                            ->when($this->institution_id && $this->institution_id !== 'null', fn ($q) => $q->where('institution_id', $this->institution_id))
+                                            ->when($this->department_id ?: $this->batch_department_id, fn ($q, $d) => $q->where('department_id', $d))
+                                            ->orderBy('name')->get(),
+            'batchStudents'           => $this->showBatchModal ? $this->getBatchMatchingStudents() : collect(),
+            'carryoverCourses'        => $carryoverCourses,
+            'availableCourses'        => $availableCourses,
+            'registeredCourses'       => $registeredCourses,
+            'currentLevel'            => $currentLevel,
+            'isSessionEligible'       => $isSessionEligible,
+            'sessionEligibilityError' => $sessionEligibilityError,
             'isClosed'          => ($this->student_id && $this->session_id && $this->session_id !== 'null')
                                     ? RegistrationStatus::where('student_id', $this->student_id)
                                         ->where('academic_session_id', $this->session_id)
@@ -604,7 +658,15 @@ new #[Layout('layouts.app')] #[Title('Course Registration')] class extends Compo
 
         @if ($student_id && $session_id && $session_id !== 'null')
         <div class="space-y-8">
-            <!-- Carryover Courses Section -->
+            @if (! $isSessionEligible && $sessionEligibilityError)
+                <div class="p-4 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-xl flex items-center gap-3 text-amber-800 dark:text-amber-300">
+                    <flux:icon.exclamation-triangle class="size-5 shrink-0" />
+                    <div class="text-sm font-medium">{{ $sessionEligibilityError }}</div>
+                </div>
+            @endif
+
+            @if ($isSessionEligible)
+                <!-- Carryover Courses Section -->
             @if ($carryoverCourses->isNotEmpty())
             <div class="space-y-4">
                 <div class="flex items-center justify-between">
@@ -677,6 +739,7 @@ new #[Layout('layouts.app')] #[Title('Course Registration')] class extends Compo
                 </div>
                 @endif
             </div>
+            @endif
 
             <flux:separator />
 
@@ -817,11 +880,19 @@ new #[Layout('layouts.app')] #[Title('Course Registration')] class extends Compo
             {{-- Student Selection --}}
             <div class="space-y-3 rounded-xl border border-zinc-200 bg-zinc-50/60 p-3.5 dark:border-zinc-700 dark:bg-zinc-900/40">
                 <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                    <div class="flex items-center gap-2">
+                    <div class="flex items-center gap-2 flex-wrap">
                         <span class="text-sm font-semibold text-zinc-900 dark:text-white">{{ __('Select Students') }}</span>
                         <flux:badge size="sm" color="indigo">
                             {{ count($batch_selected_student_ids) }} / {{ $batchStudents->count() }}
                         </flux:badge>
+                        @if ($batch_session_id)
+                            @php $selectedBatchSess = $sessions->firstWhere('id', (int) $batch_session_id); @endphp
+                            @if ($selectedBatchSess)
+                                <span class="text-[11px] text-zinc-500 dark:text-zinc-400">
+                                    ({{ __('Entry year') }} &le; {{ \App\Models\Student::sessionStartYear($selectedBatchSess) }})
+                                </span>
+                            @endif
+                        @endif
                     </div>
                     @if ($batchStudents->isNotEmpty())
                         <flux:checkbox wire:model.live="batch_select_all" :label="__('Select all')" :disabled="$batchRunning" />
@@ -870,8 +941,8 @@ new #[Layout('layouts.app')] #[Title('Course Registration')] class extends Compo
                                     @if ($stu->program?->acronym)
                                         <flux:badge size="xs" color="zinc">{{ $stu->program->acronym }}</flux:badge>
                                     @endif
-                                    @if ($batchSessionObj)
-                                        <flux:badge size="xs" color="sky">{{ $stu->currentLevel($batchSessionObj) }}L</flux:badge>
+                                    @if ($batchSessionObj && $stu->levelInSession($batchSessionObj))
+                                        <flux:badge size="xs" color="sky">{{ $stu->levelInSession($batchSessionObj) }}L</flux:badge>
                                     @endif
                                 </div>
                             </label>

@@ -254,15 +254,92 @@ class Student extends Model
     }
 
     /**
+     * Extract the starting calendar year from an academic session name (e.g. 2025 from "2025/2026").
+     */
+    public static function sessionStartYear(AcademicSession $session): int
+    {
+        return (int) explode('/', (string) $session->name)[0];
+    }
+
+    /**
+     * Determine whether the student had already entered the institution by the given session.
+     */
+    public function isEnrolledInSession(AcademicSession $session): bool
+    {
+        return ! empty($this->admission_year)
+            && (int) $this->admission_year <= static::sessionStartYear($session);
+    }
+
+    /**
+     * Resolve the student's academic level for a given session, or null if not yet enrolled.
+     */
+    public function levelInSession(AcademicSession $session): ?int
+    {
+        if (! $this->isEnrolledInSession($session)) {
+            return null;
+        }
+
+        $yearsElapsed = static::sessionStartYear($session) - (int) $this->admission_year;
+
+        return (int) ($this->entry_level ?? 100) + ($yearsElapsed * 100);
+    }
+
+    /**
+     * Determine whether the student's calculated level in the session exceeds their program's duration.
+     */
+    public function exceedsProgramDurationInSession(AcademicSession $session): bool
+    {
+        $level = $this->levelInSession($session);
+        if ($level === null) {
+            return false;
+        }
+
+        $durationYears = $this->program?->duration_years;
+        if (! $durationYears) {
+            return false;
+        }
+
+        return $level > ((int) $durationYears * 100);
+    }
+
+    /**
+     * Determine whether the student is eligible to register courses in the given session.
+     */
+    public function isEligibleForSessionRegistration(AcademicSession $session): bool
+    {
+        return $this->levelInSession($session) !== null
+            && ! $this->exceedsProgramDurationInSession($session);
+    }
+
+    /**
      * Calculate the student's current level for a given academic session.
      * Session name format: "YYYY/YYYY" (e.g. "2024/2025").
      */
     public function currentLevel(AcademicSession $session): int
     {
-        $sessionStartYear = (int) explode('/', $session->name)[0];
+        $sessionStartYear = static::sessionStartYear($session);
         $yearsElapsed = max(0, $sessionStartYear - (int) $this->admission_year);
 
         return $this->entry_level + ($yearsElapsed * 100);
+    }
+
+    /**
+     * Scope a query to students enrolled by the given session and within program duration.
+     */
+    public function scopeEnrolledInSession($query, AcademicSession $session)
+    {
+        $sessionStartYear = static::sessionStartYear($session);
+
+        return $query
+            ->whereNotNull('admission_year')
+            ->whereRaw('CAST(admission_year AS SIGNED) <= ?', [$sessionStartYear])
+            ->where(function ($q) use ($sessionStartYear) {
+                $q->whereDoesntHave('program', fn ($pq) => $pq->whereNotNull('duration_years'))
+                    ->orWhereHas('program', fn ($pq) => $pq->whereRaw(
+                        'students.entry_level + (CAST(? AS SIGNED) - CAST(students.admission_year AS SIGNED)) * 100 <= programs.duration_years * 100',
+                        [$sessionStartYear]
+                    ));
+            });
     }
 
     /**
@@ -270,12 +347,15 @@ class Student extends Model
      */
     public function scopeAtLevel($query, int|string $level, AcademicSession $session)
     {
-        $sessionStartYear = (int) explode('/', $session->name)[0];
+        $sessionStartYear = static::sessionStartYear($session);
 
-        return $query->whereRaw('entry_level + (CAST(? AS SIGNED) - CAST(admission_year AS SIGNED)) * 100 = ?', [
-            $sessionStartYear,
-            (int) $level,
-        ]);
+        return $query
+            ->whereNotNull('admission_year')
+            ->whereRaw('CAST(admission_year AS SIGNED) <= ?', [$sessionStartYear])
+            ->whereRaw('entry_level + (CAST(? AS SIGNED) - CAST(admission_year AS SIGNED)) * 100 = ?', [
+                $sessionStartYear,
+                (int) $level,
+            ]);
     }
 
     public function attendanceRecords(): HasMany

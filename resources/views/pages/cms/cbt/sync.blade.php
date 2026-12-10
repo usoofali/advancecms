@@ -2,6 +2,7 @@
 
 use App\Models\CbtSyncLog;
 use App\Models\CbtResultStaging;
+use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -13,6 +14,9 @@ new #[Layout('layouts.app')] #[Title('CBT Connectivity & Sync')] class extends C
     public string $tokenName = '';
     public string $generatedToken = '';
     public bool $showTokenModal = false;
+    public bool $showRegenerateModal = false;
+    public ?int $regeneratingTokenId = null;
+    public string $regeneratingTokenLabel = '';
 
     public function mount(): void
     {
@@ -27,6 +31,14 @@ new #[Layout('layouts.app')] #[Title('CBT Connectivity & Sync')] class extends C
         ]);
     }
 
+    public function openNewTokenModal(): void
+    {
+        Gate::authorize('cbt_sync.manage_tokens');
+        $this->reset(['tokenName', 'generatedToken']);
+        $this->resetValidation();
+        $this->showTokenModal = true;
+    }
+
     public function generateToken(): void
     {
         Gate::authorize('cbt_sync.manage_tokens');
@@ -38,6 +50,46 @@ new #[Layout('layouts.app')] #[Title('CBT Connectivity & Sync')] class extends C
         $this->generatedToken = $token->plainTextToken;
         $this->showTokenModal = true;
         $this->tokenName = '';
+    }
+
+    public function confirmRegenerateToken(int $id): void
+    {
+        Gate::authorize('cbt_sync.manage_tokens');
+
+        $token = auth()->user()->tokens()
+            ->where('name', 'like', 'cbt_lab_%')
+            ->findOrFail($id);
+
+        $this->regeneratingTokenId = $token->id;
+        $this->regeneratingTokenLabel = str_replace('cbt_lab_', '', $token->name);
+        $this->showRegenerateModal = true;
+    }
+
+    public function regenerateToken(?int $id = null): void
+    {
+        Gate::authorize('cbt_sync.manage_tokens');
+
+        $targetId = $id ?? $this->regeneratingTokenId;
+        if (! $targetId) {
+            return;
+        }
+
+        $oldToken = auth()->user()->tokens()
+            ->where('name', 'like', 'cbt_lab_%')
+            ->findOrFail($targetId);
+
+        $tokenName = $oldToken->name;
+        $oldToken->delete();
+
+        $newToken = auth()->user()->createToken($tokenName, ['cbt:sync']);
+        $this->generatedToken = $newToken->plainTextToken;
+        $this->reset(['showRegenerateModal', 'regeneratingTokenId', 'regeneratingTokenLabel']);
+        $this->showTokenModal = true;
+
+        $this->dispatch('notify', [
+            'type' => 'success',
+            'message' => 'Access token regenerated. Copy the new token below.',
+        ]);
     }
 
     public function revokeToken($id): void
@@ -83,7 +135,7 @@ new #[Layout('layouts.app')] #[Title('CBT Connectivity & Sync')] class extends C
         </div>
         <div class="flex items-center gap-2">
             @can('cbt_sync.manage_tokens')
-                <flux:button variant="primary" icon="plus" wire:click="$set('showTokenModal', true)">{{ __('New Token') }}
+                <flux:button variant="primary" icon="plus" wire:click="openNewTokenModal">{{ __('New Token') }}
                 </flux:button>
             @endcan
             <flux:button variant="subtle" icon="arrow-path" wire:click="refresh">{{ __('Refresh Status') }}
@@ -220,9 +272,17 @@ new #[Layout('layouts.app')] #[Title('CBT Connectivity & Sync')] class extends C
                             </flux:table.cell>
                             <flux:table.cell class="px-8 text-right">
                                 @can('cbt_sync.manage_tokens')
-                                    <flux:button variant="ghost" icon="trash" size="xs" color="red"
-                                        wire:click="revokeToken({{ $token->id }})"
-                                        wire:confirm="{{ __('Revoke this access token?') }}" />
+                                    <div class="inline-flex items-center justify-end gap-1">
+                                        <flux:button variant="ghost" icon="arrow-path" size="xs"
+                                            wire:click="confirmRegenerateToken({{ $token->id }})"
+                                            title="{{ __('Regenerate Token') }}"
+                                            aria-label="{{ __('Regenerate Token') }}" />
+                                        <flux:button variant="ghost" icon="trash" size="xs" color="red"
+                                            wire:click="revokeToken({{ $token->id }})"
+                                            wire:confirm="{{ __('Revoke this access token?') }}"
+                                            title="{{ __('Revoke Token') }}"
+                                            aria-label="{{ __('Revoke Token') }}" />
+                                    </div>
                                 @endcan
                             </flux:table.cell>
                         </flux:table.row>
@@ -254,8 +314,62 @@ new #[Layout('layouts.app')] #[Title('CBT Connectivity & Sync')] class extends C
                 </div>
 
                 <div
-                    class="p-4 bg-zinc-100 dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800 break-all font-mono text-sm text-center">
-                    {{ $generatedToken }}
+                    x-data="{
+                        copied: false,
+                        copyGeneratedToken() {
+                            const input = this.$refs.tokenInput;
+                            const text = input ? input.value : '';
+                            if (!text) return;
+
+                            const markCopied = () => {
+                                this.copied = true;
+                                window.dispatchEvent(new CustomEvent('notify', {
+                                    detail: { type: 'success', message: @js(__('Token copied to clipboard.')) }
+                                }));
+                                setTimeout(() => this.copied = false, 2000);
+                            };
+
+                            const fallback = () => {
+                                input.focus();
+                                input.select();
+                                input.setSelectionRange(0, text.length);
+                                document.execCommand('copy');
+                                markCopied();
+                            };
+
+                            if (navigator.clipboard && window.isSecureContext) {
+                                navigator.clipboard.writeText(text).then(markCopied).catch(fallback);
+                            } else {
+                                fallback();
+                            }
+                        }
+                    }"
+                    class="flex items-center gap-2 p-2.5 bg-zinc-100 dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800"
+                >
+                    <input
+                        x-ref="tokenInput"
+                        type="text"
+                        readonly
+                        value="{{ $generatedToken }}"
+                        x-on:click="$el.select()"
+                        aria-label="{{ __('Generated Access Token') }}"
+                        class="w-full bg-transparent border-0 font-mono text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-0 px-2 select-all"
+                    />
+                    <flux:button
+                        type="button"
+                        size="sm"
+                        variant="subtle"
+                        x-on:click="copyGeneratedToken()"
+                        title="{{ __('Copy Token') }}"
+                        aria-label="{{ __('Copy Token') }}"
+                        class="shrink-0"
+                    >
+                        <span class="inline-flex items-center gap-1.5">
+                            <flux:icon.clipboard-document x-show="!copied" class="size-4" />
+                            <flux:icon.check x-show="copied" x-cloak class="size-4 text-green-600" />
+                            <span x-text="copied ? '{{ __('Copied') }}' : '{{ __('Copy') }}'"></span>
+                        </span>
+                    </flux:button>
                 </div>
 
                 <div class="flex justify-center">
@@ -278,6 +392,38 @@ new #[Layout('layouts.app')] #[Title('CBT Connectivity & Sync')] class extends C
                     <flux:button variant="primary" wire:click="generateToken">{{ __('Generate Token') }}</flux:button>
                 </div>
             @endif
+        </div>
+    </flux:modal>
+
+    {{-- Regenerate Token Confirmation Modal --}}
+    <flux:modal wire:model="showRegenerateModal" class="w-full max-w-md sm:max-w-lg">
+        <div class="space-y-6">
+            <div class="flex flex-col sm:flex-row sm:items-start gap-4 text-center sm:text-left">
+                <div
+                    class="size-12 rounded-2xl bg-amber-50 dark:bg-amber-900/30 text-amber-600 flex items-center justify-center mx-auto sm:mx-0 flex-shrink-0">
+                    <flux:icon icon="arrow-path" class="size-6" />
+                </div>
+                <div class="space-y-2">
+                    <flux:heading size="lg">{{ __('Regenerate Access Token?') }}</flux:heading>
+                    <flux:subheading>
+                        {{ __('Regenerate this access token? The previous token will stop working immediately.') }}
+                    </flux:subheading>
+                    @if($regeneratingTokenLabel !== '')
+                        <div class="pt-1">
+                            <flux:badge color="zinc" variant="outline">{{ $regeneratingTokenLabel }}</flux:badge>
+                        </div>
+                    @endif
+                </div>
+            </div>
+
+            <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-4 border-t border-zinc-100 dark:border-zinc-800">
+                <flux:button class="w-full sm:w-auto" wire:click="$set('showRegenerateModal', false)">
+                    {{ __('Cancel') }}
+                </flux:button>
+                <flux:button class="w-full sm:w-auto" variant="danger" wire:click="regenerateToken">
+                    {{ __('Regenerate Token') }}
+                </flux:button>
+            </div>
         </div>
     </flux:modal>
 </div>

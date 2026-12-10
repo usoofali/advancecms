@@ -4,6 +4,7 @@ use Livewire\Component;
 use Livewire\WithFileUploads;
 use Livewire\Attributes\Title;
 use App\Models\WebsiteSetting;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 
 new #[Title('Website Settings')] class extends Component {
@@ -24,6 +25,7 @@ new #[Title('Website Settings')] class extends Component {
     public string $social_facebook = '';
     public string $social_twitter = '';
     public string $social_linkedin = '';
+    public bool $allow_manual_invoice_payment = true;
 
     public function mount()
     {
@@ -43,10 +45,17 @@ new #[Title('Website Settings')] class extends Component {
         $this->social_facebook = $settings['social_facebook'] ?? '';
         $this->social_twitter = $settings['social_twitter'] ?? '';
         $this->social_linkedin = $settings['social_linkedin'] ?? '';
+
+        $rawManualPayment = $settings['allow_manual_invoice_payment'] ?? null;
+        $this->allow_manual_invoice_payment = $rawManualPayment === null
+            ? true
+            : filter_var($rawManualPayment, FILTER_VALIDATE_BOOLEAN);
     }
 
     public function save()
     {
+        Gate::authorize('system.manage');
+
         $data = [
             'website_name' => $this->website_name,
             'hero_title' => $this->hero_title,
@@ -60,6 +69,7 @@ new #[Title('Website Settings')] class extends Component {
             'social_facebook' => $this->social_facebook,
             'social_twitter' => $this->social_twitter,
             'social_linkedin' => $this->social_linkedin,
+            'allow_manual_invoice_payment' => $this->allow_manual_invoice_payment ? '1' : '0',
         ];
 
         if ($this->hero_image_upload) {
@@ -164,6 +174,15 @@ new #[Title('Website Settings')] class extends Component {
                         <flux:input wire:model="social_twitter" :label="__('Twitter (X) URL')" placeholder="https://twitter.com/..." />
                         <flux:input wire:model="social_linkedin" :label="__('LinkedIn URL')" placeholder="https://linkedin.com/..." />
                     </div>
+                </flux:card>
+
+                <flux:card>
+                    <flux:heading size="lg" class="mb-4">{{ __('Student Portal Payment Options') }}</flux:heading>
+                    <flux:switch
+                        wire:model="allow_manual_invoice_payment"
+                        :label="__('Allow Manual Invoice Payments')"
+                        :description="__('When enabled, students see both Pay Online and Manual payment buttons on their invoices. When disabled, only Pay Online is available.')"
+                    />
                 </flux:card>
 
                 <div class="flex justify-end">

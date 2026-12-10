@@ -36,6 +36,14 @@ function cms_api_call($endpoint, $method = 'GET', $data = null)
 
 function ensure_sync_schema(PDO $pdo)
 {
+    static $ensured = false;
+
+    if ($ensured) {
+        return;
+    }
+
+    $pdo->exec('SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci');
+
     $pdo->exec('
         CREATE TABLE IF NOT EXISTS `exam_students` (
             `id` int(11) NOT NULL AUTO_INCREMENT,
@@ -43,13 +51,34 @@ function ensure_sync_schema(PDO $pdo)
             `user_id` int(11) NOT NULL,
             PRIMARY KEY (`id`),
             UNIQUE KEY `exam_user_unique` (`exam_id`, `user_id`)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     ');
 
     $colStmt = $pdo->query("SHOW COLUMNS FROM `users` LIKE 'session'");
     if (! $colStmt->fetch()) {
         $pdo->exec('ALTER TABLE `users` ADD COLUMN `session` varchar(25) DEFAULT NULL AFTER `semester`');
     }
+
+    $tables = ['answers', 'dept', 'exam_session', 'exam_setting', 'exam_students', 'exams', 'question', 'sync_logs', 'users'];
+    $placeholders = implode(',', array_fill(0, count($tables), '?'));
+    $tblStmt = $pdo->prepare("
+        SELECT TABLE_NAME, TABLE_COLLATION
+        FROM information_schema.TABLES
+        WHERE TABLE_SCHEMA = DATABASE()
+          AND TABLE_NAME IN ($placeholders)
+    ");
+    $tblStmt->execute($tables);
+
+    foreach ($tblStmt->fetchAll(PDO::FETCH_ASSOC) as $tableInfo) {
+        $tableName = $tableInfo['TABLE_NAME'];
+        $collation = (string) ($tableInfo['TABLE_COLLATION'] ?? '');
+
+        if ($collation !== 'utf8mb4_unicode_ci') {
+            $pdo->exec("ALTER TABLE `{$tableName}` CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+        }
+    }
+
+    $ensured = true;
 }
 
 function log_sync($type, $status, $message, $details = null)
@@ -168,7 +197,7 @@ function reconcile_student_levels_from_exams(PDO $pdo, array $userIds = [])
             GROUP BY es.user_id
         ) lvl ON lvl.user_id = u.user_id
         SET u.level = lvl.resolved_level
-        WHERE u.role = 'student' AND u.level != lvl.resolved_level{$filterSql}
+        WHERE u.role = 'student' AND u.level COLLATE utf8mb4_unicode_ci != lvl.resolved_level COLLATE utf8mb4_unicode_ci{$filterSql}
     ";
 
     $stmt = $pdo->prepare($sql);

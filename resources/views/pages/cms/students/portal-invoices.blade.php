@@ -3,6 +3,7 @@
 use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\StudentInvoice;
+use App\Models\WebsiteSetting;
 use App\Services\StudentInvoiceService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
@@ -48,6 +49,11 @@ new #[Layout('layouts.app')] #[Title('My Invoices')] class extends Component {
         return Auth::user()->student;
     }
 
+    public function allowsManualPayment(): bool
+    {
+        return WebsiteSetting::allowsManualInvoicePayment();
+    }
+
     public function materializedInvoices()
     {
         return StudentInvoice::where('student_id', $this->student()?->id)
@@ -88,6 +94,15 @@ new #[Layout('layouts.app')] #[Title('My Invoices')] class extends Component {
 
     public function selectInvoice(StudentInvoice $invoice)
     {
+        if (! $this->allowsManualPayment()) {
+            $this->dispatch('notify', [
+                'type' => 'error',
+                'message' => 'Manual invoice payments are currently disabled. Please pay online.',
+            ]);
+
+            return;
+        }
+
         $pendingPayment = $invoice->payments()->where('status', 'pending')->first();
         if ($pendingPayment) {
             $this->dispatch('notify', [
@@ -109,6 +124,15 @@ new #[Layout('layouts.app')] #[Title('My Invoices')] class extends Component {
 
     public function editPayment(Payment $payment)
     {
+        if (! $this->allowsManualPayment() && $payment->payment_type === 'manual') {
+            $this->dispatch('notify', [
+                'type' => 'error',
+                'message' => 'Manual invoice payments are currently disabled. Please delete the pending manual payment and pay online.',
+            ]);
+
+            return;
+        }
+
         if ($payment->status !== 'pending') {
             $this->dispatch('notify', [
                 'type' => 'error',
@@ -158,6 +182,16 @@ new #[Layout('layouts.app')] #[Title('My Invoices')] class extends Component {
 
     public function submitPayment()
     {
+        if (! $this->allowsManualPayment()) {
+            $this->dispatch('notify', [
+                'type' => 'error',
+                'message' => 'Manual invoice payments are currently disabled. Please pay online.',
+            ]);
+            $this->js('$flux.modal("record-payment").close()');
+
+            return;
+        }
+
         $maxAmount = $this->selectedInvoice ? $this->selectedInvoice->balance : 0;
 
         $reference = trim($this->paymentReference);
@@ -477,10 +511,12 @@ new #[Layout('layouts.app')] #[Title('My Invoices')] class extends Component {
                                                         <flux:icon.clock class="size-3.5 inline mr-1" />
                                                         Pending (₦{{ number_format($pendingPayment->amount_paid, 2) }})
                                                     </flux:badge>
-                                                    <flux:button variant="subtle" size="xs" icon="pencil"
-                                                        wire:click="editPayment({{ $pendingPayment->id }})" title="Edit Pending Payment">
-                                                        Edit
-                                                    </flux:button>
+                                                    @if($this->allowsManualPayment() || $pendingPayment->payment_type !== 'manual')
+                                                        <flux:button variant="subtle" size="xs" icon="pencil"
+                                                            wire:click="editPayment({{ $pendingPayment->id }})" title="Edit Pending Payment">
+                                                            Edit
+                                                        </flux:button>
+                                                    @endif
                                                     <flux:button variant="danger" size="xs" icon="trash"
                                                         wire:click="confirmDeletePayment({{ $pendingPayment->id }})" title="Delete Pending Payment">
                                                         Delete
@@ -492,10 +528,12 @@ new #[Layout('layouts.app')] #[Title('My Invoices')] class extends Component {
                                                     icon="credit-card">
                                                     {{ __('Pay Online') }}
                                                 </flux:button>
-                                                <flux:button size="sm" wire:click="selectInvoice({{ $studentInvoice->id }})"
-                                                    icon="document-plus">
-                                                    {{ __('Manual') }}
-                                                </flux:button>
+                                                @if($this->allowsManualPayment())
+                                                    <flux:button size="sm" wire:click="selectInvoice({{ $studentInvoice->id }})"
+                                                        icon="document-plus">
+                                                        {{ __('Manual') }}
+                                                    </flux:button>
+                                                @endif
                                             @endif
                                         @elseif($studentInvoice->status === 'paid')
                                             <flux:button variant="subtle" size="sm" icon="printer"
@@ -567,8 +605,10 @@ new #[Layout('layouts.app')] #[Title('My Invoices')] class extends Component {
                                                     <div
                                                         class="flex items-center gap-2 pt-3 lg:pt-0 border-t lg:border-t-0 border-zinc-100 dark:border-zinc-800 lg:opacity-0 group-hover:opacity-100 transition-opacity">
                                                         @if($payment->status === 'pending')
-                                                            <flux:button variant="ghost" size="xs" icon="pencil"
-                                                                wire:click="editPayment({{ $payment->id }})">Edit</flux:button>
+                                                            @if($this->allowsManualPayment() || $payment->payment_type !== 'manual')
+                                                                <flux:button variant="ghost" size="xs" icon="pencil"
+                                                                    wire:click="editPayment({{ $payment->id }})">Edit</flux:button>
+                                                            @endif
                                                             <flux:button variant="ghost" size="xs" icon="trash" color="red"
                                                                 wire:click="confirmDeletePayment({{ $payment->id }})">Delete</flux:button>
                                                         @elseif($payment->status === 'success' && $payment->receipt)
@@ -622,61 +662,63 @@ new #[Layout('layouts.app')] #[Title('My Invoices')] class extends Component {
             @endif
         </div>
 
-        <!-- Payment Modal -->
-        <flux:modal name="record-payment" class="w-full max-w-lg">
-            <div class="space-y-6">
-                <div>
-                    <flux:heading size="lg">{{ $editingPaymentId ? 'Edit Payment Record' : 'Record Manual Payment' }}
-                    </flux:heading>
-                    <flux:subheading>{{ $editingPaymentId ? 'Update the details of your submitted payment.' : 'Record
-                                details of your bank transfer or deposit.' }}</flux:subheading>
+        @if($this->allowsManualPayment())
+            <!-- Payment Modal -->
+            <flux:modal name="record-payment" class="w-full max-w-lg">
+                <div class="space-y-6">
+                    <div>
+                        <flux:heading size="lg">{{ $editingPaymentId ? 'Edit Payment Record' : 'Record Manual Payment' }}
+                        </flux:heading>
+                        <flux:subheading>{{ $editingPaymentId ? 'Update the details of your submitted payment.' : 'Record
+                                    details of your bank transfer or deposit.' }}</flux:subheading>
+                    </div>
+
+                    @if($selectedInvoice)
+                        <div class="p-4 bg-zinc-50 dark:bg-zinc-800/50 rounded-lg space-y-1">
+                            <flux:text size="sm" class="text-zinc-500">Invoice: {{ $selectedInvoice->invoice->title }}</flux:text>
+                            <flux:text size="sm" class="text-zinc-500">Total: ₦{{ number_format($selectedInvoice->total_amount, 2)
+                                                }}</flux:text>
+                            <flux:text size="sm" weight="medium">Balance Due: ₦{{ number_format($selectedInvoice->balance, 2) }}
+                            </flux:text>
+                        </div>
+                    @endif
+
+                    <form wire:submit="submitPayment" class="space-y-6">
+                        <flux:field>
+                            <flux:label>Amount to Pay</flux:label>
+                            <flux:input type="number" wire:model="paymentAmount" prefix="₦" step="0.01"
+                                max="{{ $selectedInvoice ? $selectedInvoice->balance : '' }}" />
+                            <flux:error name="paymentAmount" />
+                        </flux:field>
+
+                        <flux:field>
+                            <flux:label>Payment Method</flux:label>
+                            <flux:select wire:model="paymentMethod">
+                                <flux:select.option value="bank_transfer">Bank Transfer / Deposit</flux:select.option>
+                                <flux:select.option value="pos">POS Terminal</flux:select.option>
+                                <flux:select.option value="cash">Cash (at Bursary)</flux:select.option>
+                                <flux:select.option value="paystack">Paystack / Fintech</flux:select.option>
+                            </flux:select>
+                            <flux:error name="paymentMethod" />
+                        </flux:field>
+
+                        <flux:field>
+                            <flux:label>Payment Reference (Optional)</flux:label>
+                            <flux:input wire:model="paymentReference" placeholder="e.g. Bank Teller No, Transfer Ref" />
+                            <flux:error name="paymentReference" />
+                        </flux:field>
+
+                        <div class="flex items-center justify-end gap-3">
+                            <flux:modal.close>
+                                <flux:button variant="ghost">Cancel</flux:button>
+                            </flux:modal.close>
+                            <flux:button type="submit" variant="primary">{{ $editingPaymentId ? 'Update' : 'Submit' }} Payment
+                            </flux:button>
+                        </div>
+                    </form>
                 </div>
-
-                @if($selectedInvoice)
-                    <div class="p-4 bg-zinc-50 dark:bg-zinc-800/50 rounded-lg space-y-1">
-                        <flux:text size="sm" class="text-zinc-500">Invoice: {{ $selectedInvoice->invoice->title }}</flux:text>
-                        <flux:text size="sm" class="text-zinc-500">Total: ₦{{ number_format($selectedInvoice->total_amount, 2)
-                                            }}</flux:text>
-                        <flux:text size="sm" weight="medium">Balance Due: ₦{{ number_format($selectedInvoice->balance, 2) }}
-                        </flux:text>
-                    </div>
-                @endif
-
-                <form wire:submit="submitPayment" class="space-y-6">
-                    <flux:field>
-                        <flux:label>Amount to Pay</flux:label>
-                        <flux:input type="number" wire:model="paymentAmount" prefix="₦" step="0.01"
-                            max="{{ $selectedInvoice ? $selectedInvoice->balance : '' }}" />
-                        <flux:error name="paymentAmount" />
-                    </flux:field>
-
-                    <flux:field>
-                        <flux:label>Payment Method</flux:label>
-                        <flux:select wire:model="paymentMethod">
-                            <flux:select.option value="bank_transfer">Bank Transfer / Deposit</flux:select.option>
-                            <flux:select.option value="pos">POS Terminal</flux:select.option>
-                            <flux:select.option value="cash">Cash (at Bursary)</flux:select.option>
-                            <flux:select.option value="paystack">Paystack / Fintech</flux:select.option>
-                        </flux:select>
-                        <flux:error name="paymentMethod" />
-                    </flux:field>
-
-                    <flux:field>
-                        <flux:label>Payment Reference (Optional)</flux:label>
-                        <flux:input wire:model="paymentReference" placeholder="e.g. Bank Teller No, Transfer Ref" />
-                        <flux:error name="paymentReference" />
-                    </flux:field>
-
-                    <div class="flex items-center justify-end gap-3">
-                        <flux:modal.close>
-                            <flux:button variant="ghost">Cancel</flux:button>
-                        </flux:modal.close>
-                        <flux:button type="submit" variant="primary">{{ $editingPaymentId ? 'Update' : 'Submit' }} Payment
-                        </flux:button>
-                    </div>
-                </form>
-            </div>
-        </flux:modal>
+            </flux:modal>
+        @endif
 
         <!-- Receipt Modal -->
         <flux:modal name="view-receipt" class="w-full max-w-xl">

@@ -11,6 +11,7 @@ use App\Models\Receipt;
 use App\Models\Student;
 use App\Models\StudentInvoice;
 use App\Models\User;
+use App\Models\WebsiteSetting;
 use Database\Seeders\RbacSeeder;
 use Illuminate\Support\Facades\Mail;
 use Livewire\Livewire;
@@ -420,4 +421,104 @@ it('does not allow user without permission or from another institution to cancel
 
     $this->get(route('cms.invoices.payments'))
         ->assertForbidden();
+});
+
+it('can configure manual invoice payment visibility in website settings and enforces it on portal-invoices', function (): void {
+    $institution = Institution::factory()->create();
+    $department = Department::factory()->create(['institution_id' => $institution->id]);
+    $program = Program::factory()->create([
+        'institution_id' => $institution->id,
+        'department_id' => $department->id,
+    ]);
+    $academicSession = AcademicSession::factory()->create([
+        'status' => 'active',
+    ]);
+
+    $admin = User::factory()->withRole('Super Admin')->create([
+        'institution_id' => null,
+        'email_verified_at' => now(),
+    ]);
+
+    $student = Student::factory()->create([
+        'institution_id' => $institution->id,
+        'program_id' => $program->id,
+    ]);
+
+    $studentUser = User::where('email', $student->email)->first() ?? User::factory()->withRole('Student')->create([
+        'institution_id' => $institution->id,
+        'email' => $student->email,
+    ]);
+    if (! $studentUser->hasRole('Student')) {
+        $studentUser->assignRole('Student');
+    }
+
+    $invoice = Invoice::factory()->create([
+        'institution_id' => $institution->id,
+        'department_id' => $department->id,
+        'program_id' => $program->id,
+        'academic_session_id' => $academicSession->id,
+    ]);
+
+    $studentInvoice = StudentInvoice::create([
+        'institution_id' => $institution->id,
+        'student_id' => $student->id,
+        'invoice_id' => $invoice->id,
+        'total_amount' => 50000,
+        'amount_paid' => 0,
+        'balance' => 50000,
+        'status' => 'unpaid',
+    ]);
+
+    // By default (when unset), both Pay Online and Manual buttons appear
+    $this->actingAs($studentUser);
+
+    Livewire::test('pages::cms.students.portal-invoices')
+        ->assertSee('Pay Online')
+        ->assertSee('wire:click="selectInvoice('.$studentInvoice->id.')"', false)
+        ->assertSee('Record Manual Payment');
+
+    // Admin disables manual invoice payments in Website Settings
+    $this->actingAs($admin);
+
+    Livewire::test('pages::settings.⚡website')
+        ->assertSet('allow_manual_invoice_payment', true)
+        ->set('allow_manual_invoice_payment', false)
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect(WebsiteSetting::allowsManualInvoicePayment())->toBeFalse();
+
+    // Student only sees Pay Online, not Manual button or modal, and manual actions are blocked
+    $this->actingAs($studentUser);
+
+    Livewire::test('pages::cms.students.portal-invoices')
+        ->assertSee('Pay Online')
+        ->assertDontSee('wire:click="selectInvoice('.$studentInvoice->id.')"', false)
+        ->assertDontSee('Record Manual Payment')
+        ->call('selectInvoice', $studentInvoice->id)
+        ->assertDispatched('notify', fn ($name, $params) => ($params[0]['type'] ?? $params['type'] ?? null) === 'error')
+        ->set('selectedInvoice', $studentInvoice)
+        ->set('paymentAmount', 20000)
+        ->set('paymentMethod', 'bank_transfer')
+        ->call('submitPayment')
+        ->assertDispatched('notify', fn ($name, $params) => ($params[0]['type'] ?? $params['type'] ?? null) === 'error');
+
+    expect(Payment::where('student_invoice_id', $studentInvoice->id)->count())->toBe(0);
+
+    // Admin re-enables manual invoice payments
+    $this->actingAs($admin);
+
+    Livewire::test('pages::settings.⚡website')
+        ->assertSet('allow_manual_invoice_payment', false)
+        ->set('allow_manual_invoice_payment', true)
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect(WebsiteSetting::allowsManualInvoicePayment())->toBeTrue();
+
+    $this->actingAs($studentUser);
+
+    Livewire::test('pages::cms.students.portal-invoices')
+        ->assertSee('Pay Online')
+        ->assertSee('wire:click="selectInvoice('.$studentInvoice->id.')"', false);
 });

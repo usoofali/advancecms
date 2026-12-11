@@ -2,6 +2,7 @@
 
 use App\Models\Program;
 use App\Models\Department;
+use App\Models\Institution;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -11,6 +12,7 @@ new #[Layout('layouts.app')] #[Title('Programs')] class extends Component {
     use WithPagination;
 
     public string $search = '';
+    public int|string|null $institutionId = '';
     public int|string|null $deletingId = null;
     public array $scopedDepartmentIds = [];
 
@@ -43,6 +45,11 @@ new #[Layout('layouts.app')] #[Title('Programs')] class extends Component {
     }
 
     public function updatingSearch(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatingInstitutionId(): void
     {
         $this->resetPage();
     }
@@ -83,13 +90,24 @@ new #[Layout('layouts.app')] #[Title('Programs')] class extends Component {
 
     public function with(): array
     {
+        $user = auth()->user();
+        $institutionFilterId = $user->institution_id ?: ($this->institutionId ?: null);
+        $search = trim($this->search);
+
         return [
+            'institutions' => $user->institution_id
+                ? collect()
+                : Institution::query()->orderBy('name')->get(),
             'programs' => Program::query()
                 ->with('department.institution')
-                ->when(auth()->user()->institution_id, fn ($q) => $q->where('institution_id', auth()->user()->institution_id))
+                ->when($institutionFilterId, fn ($q) => $q->where('institution_id', (int) $institutionFilterId))
                 ->when(!empty($this->scopedDepartmentIds), fn ($q) => $q->whereIn('department_id', $this->scopedDepartmentIds))
-                ->when($this->search, fn ($q) => $q->where('name', 'like', "%{$this->search}%")
-                    ->orWhere('acronym', 'like', "%{$this->search}%"))
+                ->when($search !== '', function ($q) use ($search) {
+                    $q->where(function ($sq) use ($search) {
+                        $sq->where('name', 'like', "%{$search}%")
+                            ->orWhere('acronym', 'like', "%{$search}%");
+                    });
+                })
                 ->latest()
                 ->paginate(15),
         ];
@@ -109,7 +127,17 @@ new #[Layout('layouts.app')] #[Title('Programs')] class extends Component {
             @endcan
         </div>
 
-        <flux:input wire:model.live.debounce.300ms="search" icon="magnifying-glass" :placeholder="__('Search programs...')" class="max-w-sm" />
+        <div class="flex flex-col sm:flex-row sm:items-center gap-3">
+            <flux:input wire:model.live.debounce.300ms="search" icon="magnifying-glass" :placeholder="__('Search programs...')" class="max-w-sm" />
+            @if (!auth()->user()->institution_id)
+                <flux:select wire:model.live="institutionId" class="w-full sm:w-64">
+                    <option value="">{{ __('All Institutions') }}</option>
+                    @foreach ($institutions as $inst)
+                        <option value="{{ $inst->id }}">{{ $inst->name }}</option>
+                    @endforeach
+                </flux:select>
+            @endif
+        </div>
 
         <flux:card>
             <div class="relative overflow-x-auto">

@@ -38,14 +38,57 @@ new #[Layout('layouts.app')] #[Title('Edit Program')] class extends Component {
         $this->results_locked = (bool) $program->results_locked;
     }
 
+    public function updatedInstitutionId(): void
+    {
+        if ($this->institution_id === 'null') {
+            $this->institution_id = '';
+        }
+
+        $this->department_id = '';
+    }
+
     public function save(): void
     {
         Gate::authorize('programs.edit');
 
+        if ($this->institution_id === 'null') {
+            $this->institution_id = '';
+        }
+        if ($this->department_id === 'null') {
+            $this->department_id = '';
+        }
+
+        $this->name = trim($this->name);
+        $this->acronym = strtoupper(trim($this->acronym));
+
         $validated = $this->validate([
             'institution_id' => ['required', 'exists:institutions,id'],
-            'department_id'  => ['required', 'exists:departments,id'],
-            'name'           => ['required', 'string', 'max:255'],
+            'department_id'  => [
+                'required',
+                Rule::exists('departments', 'id')->where(
+                    fn ($query) => $query->where('institution_id', $this->institution_id),
+                ),
+            ],
+            'name'           => [
+                'required',
+                'string',
+                'max:255',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (! $this->institution_id) {
+                        return;
+                    }
+
+                    $exists = Program::query()
+                        ->where('institution_id', $this->institution_id)
+                        ->where('id', '!=', $this->program->id)
+                        ->whereRaw('LOWER(name) = ?', [mb_strtolower((string) $value)])
+                        ->exists();
+
+                    if ($exists) {
+                        $fail(__('A program with this name already exists in the selected institution.'));
+                    }
+                },
+            ],
             'acronym'        => [
                 'required',
                 'string',
@@ -60,6 +103,8 @@ new #[Layout('layouts.app')] #[Title('Edit Program')] class extends Component {
             'award_type'    => ['required', 'in:certificate,diploma,degree'],
             'status'         => ['required', 'in:active,inactive'],
             'results_locked' => ['boolean'],
+        ], [
+            'acronym.unique' => __('A program with this acronym already exists in the selected institution.'),
         ]);
 
         $this->program->update($validated);
@@ -71,14 +116,24 @@ new #[Layout('layouts.app')] #[Title('Edit Program')] class extends Component {
 
     public function with(): array
     {
+        $instId = $this->institution_id && $this->institution_id !== 'null'
+            ? (int) $this->institution_id
+            : null;
+
         return [
-            'institutions' => auth()->user()->institution_id 
-                ? [] 
+            'institutions' => auth()->user()->institution_id
+                ? []
                 : \App\Models\Institution::query()->where('status', 'active')->orderBy('name')->get(),
-            'departments' => Department::query()
-                ->when($this->institution_id, fn($q) => $q->where('institution_id', $this->institution_id))
-                ->orderBy('name')
-                ->get(),
+            'departments' => $instId
+                ? Department::query()->where('institution_id', $instId)->orderBy('name')->get()
+                : collect(),
+            'existingPrograms' => $instId
+                ? Program::query()
+                    ->where('institution_id', $instId)
+                    ->where('id', '!=', $this->program->id)
+                    ->orderBy('name')
+                    ->get(['id', 'name', 'acronym'])
+                : collect(),
         ];
     }
 }; ?>
@@ -94,20 +149,39 @@ new #[Layout('layouts.app')] #[Title('Edit Program')] class extends Component {
             <flux:legend>{{ __('Program Details') }}</flux:legend>
             <div class="grid gap-6">
                 @if (!auth()->user()->institution_id)
-                <flux:select wire:model="institution_id" :label="__('Institution')" required>
-                    <flux:select.option value="null">{{ __('Select institution...') }}</flux:select.option>
+                <flux:select wire:model.live="institution_id" :label="__('Institution')" required>
+                    <flux:select.option value="">{{ __('Select institution...') }}</flux:select.option>
                     @foreach ($institutions as $inst)
                     <flux:select.option :value="$inst->id">{{ $inst->name }}</flux:select.option>
                     @endforeach
                 </flux:select>
                 @endif
 
-                <flux:select wire:model="department_id" :label="__('Department')" required>
-                    <flux:select.option value="null">{{ __('Select department...') }}</flux:select.option>
+                <flux:select wire:model="department_id" :label="__('Department')" required :disabled="!$institution_id || $institution_id === 'null'">
+                    <flux:select.option value="">{{ __('Select department...') }}</flux:select.option>
                     @foreach ($departments as $dept)
                     <flux:select.option :value="$dept->id">{{ $dept->name }}</flux:select.option>
                     @endforeach
                 </flux:select>
+
+                @if (!auth()->user()->institution_id && $institution_id && $institution_id !== 'null')
+                    <div class="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3 dark:border-zinc-700 dark:bg-zinc-900/40">
+                        <div class="text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+                            {{ __('Other Programs in Selected Institution') }} ({{ $existingPrograms->count() }})
+                        </div>
+                        @if ($existingPrograms->isNotEmpty())
+                            <div class="flex flex-wrap gap-1.5">
+                                @foreach ($existingPrograms as $existingProg)
+                                    <flux:badge size="sm" color="zinc" variant="outline">
+                                        {{ $existingProg->acronym ? $existingProg->acronym . ' - ' : '' }}{{ $existingProg->name }}
+                                    </flux:badge>
+                                @endforeach
+                            </div>
+                        @else
+                            <div class="text-xs text-zinc-500">{{ __('No other programs registered for this institution.') }}</div>
+                        @endif
+                    </div>
+                @endif
 
                 <flux:input wire:model="name" :label="__('Program Name')" required />
 

@@ -156,13 +156,21 @@ new #[Layout('layouts.app')] #[Title('Programs')] class extends Component {
                         @forelse ($programs as $program)
                             <flux:table.row :key="$program->id">
                                 <flux:table.cell class="font-medium text-zinc-900 dark:text-zinc-100">
-                                    {{ $program->name }}
+                                    <a href="{{ route('cms.programs.show', $program) }}" class="hover:text-blue-600 dark:hover:text-blue-400 transition-colors" wire:navigate>
+                                        {{ $program->name }}
+                                    </a>
                                 </flux:table.cell>
                                 <flux:table.cell class="text-zinc-600 dark:text-zinc-400 font-mono">
                                     {{ $program->acronym ?? '—' }}
                                 </flux:table.cell>
                                 <flux:table.cell class="text-zinc-600 dark:text-zinc-400">
-                                    {{ $program->department->name }}
+                                    @can('departments.view')
+                                        <a href="{{ route('cms.departments.show', $program->department) }}" class="hover:text-blue-600 dark:hover:text-blue-400 transition-colors" wire:navigate>
+                                            {{ $program->department->name }}
+                                        </a>
+                                    @else
+                                        {{ $program->department->name }}
+                                    @endcan
                                     <div class="text-xs text-zinc-500 mt-0.5">{{ $program->department->institution->name }}</div>
                                 </flux:table.cell>
                                 <flux:table.cell class="text-zinc-600 dark:text-zinc-400">
@@ -191,6 +199,9 @@ new #[Layout('layouts.app')] #[Title('Programs')] class extends Component {
                                     <flux:dropdown position="bottom" align="end">
                                         <flux:button variant="ghost" size="sm" icon="ellipsis-horizontal" inset="top bottom" />
                                         <flux:menu>
+                                            <flux:menu.item icon="eye" :href="route('cms.programs.show', $program)" wire:navigate>
+                                                {{ __('View Summary') }}
+                                            </flux:menu.item>
                                             @can('programs.edit')
                                                 <flux:menu.item :icon="$program->results_locked ? 'lock-open' : 'lock-closed'" wire:click="toggleResultLock({{ $program->id }})">
                                                     {{ $program->results_locked ? __('Unlock Results') : __('Lock Results') }}

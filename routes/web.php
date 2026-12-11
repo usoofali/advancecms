@@ -56,6 +56,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::middleware('can:departments.view')->group(function () {
         Route::livewire('departments', 'pages::cms.departments.index')->name('cms.departments.index');
         Route::livewire('departments/create', 'pages::cms.departments.create')->name('cms.departments.create')->middleware('can:departments.create');
+        Route::livewire('departments/{department}', 'pages::cms.departments.show')->name('cms.departments.show');
         Route::livewire('departments/{department}/edit', 'pages::cms.departments.edit')->name('cms.departments.edit')->middleware('can:departments.edit');
     });
 
@@ -70,6 +71,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::middleware('can:programs.view')->group(function () {
         Route::livewire('programs', 'pages::cms.programs.index')->name('cms.programs.index');
         Route::livewire('programs/create', 'pages::cms.programs.create')->name('cms.programs.create')->middleware('can:programs.create');
+        Route::livewire('programs/{program}', 'pages::cms.programs.show')->name('cms.programs.show');
         Route::livewire('programs/{program}/edit', 'pages::cms.programs.edit')->name('cms.programs.edit')->middleware('can:programs.edit');
     });
 

@@ -4,6 +4,7 @@ use App\Exports\StudentsExport;
 use App\Imports\StudentsImport;
 use App\Models\AcademicSession;
 use App\Models\Department;
+use App\Models\Institution;
 use App\Models\Staff;
 use App\Models\Student;
 use App\Services\ActivityLogger;
@@ -20,6 +21,8 @@ new #[Layout('layouts.app')] #[Title('Students')] class extends Component {
     public string $search = '';
 
     public $filterInstitution = '';
+
+    public ?int $importInstitutionId = null;
 
     public $filterDepartment = '';
 
@@ -55,6 +58,7 @@ new #[Layout('layouts.app')] #[Title('Students')] class extends Component {
 
         // Lock to user's institution
         $this->filterInstitution = $user->institution_id;
+        $this->importInstitutionId = $user->institution_id ? (int) $user->institution_id : null;
 
         // 1. Check if user has a scoped role for a specific department
         $scopedDeptIds = array_merge(
@@ -88,6 +92,7 @@ new #[Layout('layouts.app')] #[Title('Students')] class extends Component {
 
     public function updatedFilterInstitution(): void
     {
+        $this->importInstitutionId = $this->filterInstitution ? (int) $this->filterInstitution : null;
         $this->filterDepartment = '';
         $this->filterProgram = '';
         $this->resetPage();
@@ -132,22 +137,46 @@ new #[Layout('layouts.app')] #[Title('Students')] class extends Component {
         return (new StudentsExport($this->getFilteredQuery()))->download();
     }
 
+    public function openImportModal(): void
+    {
+        Gate::authorize('students.import');
+
+        $user = auth()->user();
+        $this->importInstitutionId = $user->hasRole('Super Admin')
+            ? ($this->filterInstitution ? (int) $this->filterInstitution : null)
+            : ($user->institution_id ? (int) $user->institution_id : null);
+
+        $this->importFailures = [];
+        $this->importedCount = 0;
+        $this->importFile = null;
+        $this->resetValidation();
+
+        $this->js('$flux.modal("import-students").show()');
+    }
+
     public function import(): void
     {
         Gate::authorize('students.import');
 
-        $institutionId = $this->filterInstitution ?: auth()->user()->institution_id;
+        $user = auth()->user();
+        $institutionId = $user->hasRole('Super Admin')
+            ? ($this->importInstitutionId ?: ($this->filterInstitution ? (int) $this->filterInstitution : null))
+            : ($user->institution_id ? (int) $user->institution_id : null);
 
-        if (!$institutionId) {
+        if (! $institutionId) {
+            $msg = __('Please select an institution before importing.');
+            $this->addError('importInstitutionId', $msg);
             $this->dispatch('notify', [
                 'type' => 'error',
-                'message' => 'Please select an institution before importing.',
+                'message' => $msg,
             ]);
 
             return;
         }
 
-        $this->validate(['importFile' => ['required', 'file', 'mimes:csv,txt,xlsx,xls', 'max:5120']]);
+        $this->validate([
+            'importFile' => ['required', 'file', 'mimes:csv,txt,xlsx,xls', 'max:5120'],
+        ]);
 
         $this->importFailures = [];
         $this->importedCount = 0;
@@ -162,13 +191,26 @@ new #[Layout('layouts.app')] #[Title('Students')] class extends Component {
         ActivityLogger::log(
             action: 'imported',
             module: 'Students',
-            description: "Bulk imported {$this->importedCount} student records from file"
+            description: "Bulk imported {$this->importedCount} student records from file",
+            institutionId: (int) $institutionId
         );
 
-        if ($this->importedCount > 0) {
+        $failureCount = count($this->importFailures);
+
+        if ($this->importedCount > 0 && $failureCount === 0) {
             $this->dispatch('notify', [
                 'type' => 'success',
                 'message' => "{$this->importedCount} student(s) imported successfully.",
+            ]);
+        } elseif ($this->importedCount > 0 && $failureCount > 0) {
+            $this->dispatch('notify', [
+                'type' => 'warning',
+                'message' => "{$this->importedCount} student(s) imported, {$failureCount} row(s) failed.",
+            ]);
+        } elseif ($failureCount > 0) {
+            $this->dispatch('notify', [
+                'type' => 'error',
+                'message' => "Import failed: {$failureCount} row(s) could not be imported.",
             ]);
         }
     }
@@ -304,7 +346,7 @@ new #[Layout('layouts.app')] #[Title('Students')] class extends Component {
                 <flux:button icon="arrow-down-tray" wire:click="export">{{ __('Export CSV') }}</flux:button>
             @endcan
             @can('students.import')
-                <flux:button icon="arrow-up-tray" x-on:click="$flux.modal('import-students').show()">
+                <flux:button icon="arrow-up-tray" wire:click="openImportModal">
                     {{ __('Import Excel / CSV') }}
                 </flux:button>
             @endcan
@@ -483,6 +525,19 @@ new #[Layout('layouts.app')] #[Title('Students')] class extends Component {
                     </a>
                 </flux:subheading>
             </div>
+
+            @if(auth()->user()->hasRole('Super Admin'))
+                <flux:field>
+                    <flux:label>{{ __('Target Institution') }}</flux:label>
+                    <flux:select wire:model="importInstitutionId" required>
+                        <flux:select.option value="">{{ __('Select institution...') }}</flux:select.option>
+                        @foreach(\App\Models\Institution::query()->orderBy('name')->get() as $inst)
+                            <flux:select.option :value="$inst->id">{{ $inst->name }}</flux:select.option>
+                        @endforeach
+                    </flux:select>
+                    <flux:error name="importInstitutionId" />
+                </flux:field>
+            @endif
 
             <flux:input type="file" wire:model="importFile" accept=".csv,.xlsx,.xls" :label="__('File (Excel or CSV)')" />
             <flux:error name="importFile" />

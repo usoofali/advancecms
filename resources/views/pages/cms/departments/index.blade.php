@@ -111,7 +111,9 @@ new #[Layout('layouts.app')] #[Title('Departments')] class extends Component {
                         @forelse ($departments as $department)
                             <flux:table.row :key="$department->id">
                                 <flux:table.cell class="font-medium text-zinc-900 dark:text-zinc-100">
-                                    {{ $department->name }}
+                                    <a href="{{ route('cms.departments.show', $department) }}" class="hover:text-blue-600 dark:hover:text-blue-400 transition-colors" wire:navigate>
+                                        {{ $department->name }}
+                                    </a>
                                 </flux:table.cell>
                                 <flux:table.cell class="text-zinc-600 dark:text-zinc-400">
                                     {{ $department->faculty ?? '—' }}
@@ -135,6 +137,9 @@ new #[Layout('layouts.app')] #[Title('Departments')] class extends Component {
                                     <flux:dropdown position="bottom" align="end">
                                         <flux:button variant="ghost" size="sm" icon="ellipsis-horizontal" inset="top bottom" />
                                         <flux:menu>
+                                            <flux:menu.item icon="eye" :href="route('cms.departments.show', $department)" wire:navigate>
+                                                {{ __('View Summary') }}
+                                            </flux:menu.item>
                                             @can('departments.edit')
                                                 <flux:menu.item icon="pencil" :href="route('cms.departments.edit', $department)" wire:navigate>
                                                     {{ __('Edit') }}

@@ -2,6 +2,7 @@
 
 namespace App\Imports;
 
+use App\Models\Institution;
 use App\Models\Program;
 use App\Models\Student;
 use App\Models\User;
@@ -49,6 +50,15 @@ class StudentsImport
                 return;
             }
 
+            $targetInstitution = Institution::find($this->institutionId);
+            if (! $targetInstitution) {
+                $this->failures[] = "Target institution (ID: {$this->institutionId}) was not found.";
+
+                return;
+            }
+
+            $institutionLabel = trim($targetInstitution->name) ?: "Institution #{$targetInstitution->id}";
+
             $headerRow = array_shift($rows);
             $headings = array_map(fn ($h) => strtolower(trim((string) $h)), $headerRow);
             $rowNumber = 1;
@@ -84,13 +94,17 @@ class StudentsImport
                     continue;
                 }
 
-                // Lookup program
+                // Lookup program strictly within the target institution
+                $programAcronym = strtoupper(trim($row['program_acronym']));
                 $program = Program::where('institution_id', $this->institutionId)
-                    ->where('acronym', strtoupper(trim($row['program_acronym'])))
+                    ->where('acronym', $programAcronym)
                     ->first();
 
                 if (! $program) {
-                    $this->failures[] = "Row {$rowNumber}: Program with acronym '{$row['program_acronym']}' not found in this institution.";
+                    $existsElsewhere = Program::where('acronym', $programAcronym)->exists();
+                    $this->failures[] = $existsElsewhere
+                        ? "Row {$rowNumber}: Program with acronym '{$programAcronym}' does not exist in {$institutionLabel} (it belongs to another institution)."
+                        : "Row {$rowNumber}: Program with acronym '{$programAcronym}' does not exist in {$institutionLabel}.";
 
                     continue;
                 }

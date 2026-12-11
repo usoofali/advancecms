@@ -114,7 +114,7 @@ new #[Layout('layouts.app')] #[Title('Course Details')] class extends Component 
                 @if($course->program)
                     &bull; {{ $course->program->name }}
                 @endif
-                &bull; {{ $course->department->institution->acronym }}
+                &bull; {{ $course->institution?->acronym ?? $course->department->institution->acronym }}
             </p>
         </div>
 

@@ -201,7 +201,7 @@ new #[Layout('layouts.app')] #[Title('Courses')] class extends Component {
                 ->values(),
             'semesters' => [1 => '1st Semester', 2 => '2nd Semester'],
             'courses' => Course::query()
-                ->with('department.institution')
+                ->with(['institution', 'department.institution'])
                 ->when($institutionId, fn($q) => $q->where('institution_id', $institutionId))
                 ->when($this->isHod && !$this->departmentId, fn($q) => $q->whereIn('department_id', $this->hodDepartmentIds))
                 ->when($this->departmentId, fn($q) => $q->where('department_id', $this->departmentId))
@@ -338,7 +338,7 @@ new #[Layout('layouts.app')] #[Title('Courses')] class extends Component {
                     </flux:table.cell>
                     <flux:table.cell class="hidden lg:table-cell">
                         <div class="text-sm font-medium">{{ $course->department->name }}</div>
-                        <div class="text-xs text-zinc-500 mt-0.5">{{ $course->department->institution->acronym }}</div>
+                        <div class="text-xs text-zinc-500 mt-0.5">{{ $course->institution?->acronym ?? $course->department->institution->acronym }}</div>
                     </flux:table.cell>
                     <flux:table.cell class="text-right">
                         <flux:dropdown position="bottom" align="end">

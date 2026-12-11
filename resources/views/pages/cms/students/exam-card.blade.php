@@ -193,7 +193,7 @@ new #[Layout('layouts.app')] #[Title('Examination Card')] class extends Componen
 
                 {{-- Card Header & Branding --}}
                 <div class="flex items-center justify-between border-b-2 border-black pb-2 mb-4">
-                    @php $inst = $student->program->department->institution; @endphp
+                    @php $inst = $student->institution ?? $student->program->institution ?? $student->program->department->institution; @endphp
                     <div class="flex gap-4 items-center">
                         @if ($inst->logo_path)
                             <img src="{{ asset('storage/' . $inst->logo_path) }}" class="h-16 w-16 object-contain"

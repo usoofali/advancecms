@@ -187,7 +187,7 @@ new #[Layout('layouts.app')] #[Title('Course Form')] class extends Component
         class="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-4 sm:p-6 shadow-sm rounded-xl print:shadow-none print:border-none print:p-0">
         {{-- Form Header --}}
         <div class="text-center space-y-2 mb-6">
-            @php $inst = $student->program->department->institution; @endphp
+            @php $inst = $student->institution ?? $student->program->institution ?? $student->program->department->institution; @endphp
             @if ($inst->logo_path)
             <img src="{{ asset('storage/'.$inst->logo_path) }}" class="h-16 mx-auto mb-1" alt="Institution Logo">
             @endif

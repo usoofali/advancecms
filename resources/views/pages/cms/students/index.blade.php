@@ -250,7 +250,7 @@ new #[Layout('layouts.app')] #[Title('Students')] class extends Component {
         $activeSession = AcademicSession::where('status', 'active')->first();
 
         return Student::query()
-            ->with(['program.department.institution'])
+            ->with(['institution', 'program.institution', 'program.department.institution'])
             ->when($this->filterInstitution ?: auth()->user()->institution_id, fn($q, $id) => $q->where('institution_id', $id))
             ->when($this->filterDepartment, function ($q) {
                 $q->whereHas('program', fn($pq) => $pq->where('department_id', $this->filterDepartment));
@@ -373,7 +373,12 @@ new #[Layout('layouts.app')] #[Title('Students')] class extends Component {
                 <flux:select.option value="">{{ __('All Departments') }}</flux:select.option>
                 @php
                     $instId = $filterInstitution ?: auth()->user()->institution_id;
-                    $depts = $instId ? \App\Models\Department::where('institution_id', $instId)->get() : collect();
+                    $depts = $instId
+                        ? \App\Models\Department::query()
+                            ->where('institution_id', $instId)
+                            ->orWhereHas('programs', fn ($pq) => $pq->where('institution_id', $instId))
+                            ->get()
+                        : collect();
                 @endphp
                 @foreach($depts as $dept)
                     <flux:select.option :value="$dept->id">{{ $dept->name }}</flux:select.option>
@@ -464,7 +469,7 @@ new #[Layout('layouts.app')] #[Title('Students')] class extends Component {
                     </flux:table.cell>
                     <flux:table.cell class="text-zinc-600 dark:text-zinc-400">
                         {{ $student->program->acronym }}
-                        <div class="text-xs text-zinc-500 mt-0.5">{{ $student->program->department->institution->acronym }}
+                        <div class="text-xs text-zinc-500 mt-0.5">{{ $student->institution?->acronym ?? $student->program?->institution?->acronym ?? $student->program?->department?->institution?->acronym }}
                         </div>
                     </flux:table.cell>
                     <flux:table.cell class="text-zinc-600 dark:text-zinc-400 font-mono">

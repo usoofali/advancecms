@@ -52,7 +52,23 @@ new #[Layout('layouts.app')] #[Title('Edit Department')] class extends Component
         Gate::authorize('departments.edit');
 
         $validated = $this->validate([
-            'institution_id' => ['required', 'exists:institutions,id'],
+            'institution_id' => [
+                'required',
+                'exists:institutions,id',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    $hasMismatchedPrograms = $this->department->programs()
+                        ->where('institution_id', '!=', (int) $value)
+                        ->exists();
+
+                    $hasMismatchedCourses = $this->department->courses()
+                        ->where('institution_id', '!=', (int) $value)
+                        ->exists();
+
+                    if ($hasMismatchedPrograms || $hasMismatchedCourses) {
+                        $fail(__('Cannot assign this department to a different institution while it has programs or courses belonging to another institution.'));
+                    }
+                },
+            ],
             'hod_id'         => ['nullable', 'exists:staff,id'],
             'name'           => ['required', 'string', 'max:255'],
             'faculty'        => ['nullable', 'string', 'max:255'],

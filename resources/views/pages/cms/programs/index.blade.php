@@ -99,7 +99,7 @@ new #[Layout('layouts.app')] #[Title('Programs')] class extends Component {
                 ? collect()
                 : Institution::query()->orderBy('name')->get(),
             'programs' => Program::query()
-                ->with('department.institution')
+                ->with(['institution', 'department.institution'])
                 ->when($institutionFilterId, fn ($q) => $q->where('institution_id', (int) $institutionFilterId))
                 ->when(!empty($this->scopedDepartmentIds), fn ($q) => $q->whereIn('department_id', $this->scopedDepartmentIds))
                 ->when($search !== '', function ($q) use ($search) {
@@ -171,7 +171,7 @@ new #[Layout('layouts.app')] #[Title('Programs')] class extends Component {
                                     @else
                                         {{ $program->department->name }}
                                     @endcan
-                                    <div class="text-xs text-zinc-500 mt-0.5">{{ $program->department->institution->name }}</div>
+                                    <div class="text-xs text-zinc-500 mt-0.5">{{ $program->institution?->name ?? $program->department->institution->name }}</div>
                                 </flux:table.cell>
                                 <flux:table.cell class="text-zinc-600 dark:text-zinc-400">
                                     {{ $program->duration_years }} {{ __('Years') }}

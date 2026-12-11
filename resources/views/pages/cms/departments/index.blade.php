@@ -102,7 +102,6 @@ new #[Layout('layouts.app')] #[Title('Departments')] class extends Component {
                     <flux:table.columns>
                         <flux:table.column>{{ __('Department') }}</flux:table.column>
                         <flux:table.column>{{ __('Faculty') }}</flux:table.column>
-                        <flux:table.column>{{ __('Institution') }}</flux:table.column>
                         <flux:table.column>{{ __('Head Of Dept') }}</flux:table.column>
                         <flux:table.column>{{ __('Status') }}</flux:table.column>
                         <flux:table.column class="text-right">{{ __('Actions') }}</flux:table.column>
@@ -114,12 +113,10 @@ new #[Layout('layouts.app')] #[Title('Departments')] class extends Component {
                                     <a href="{{ route('cms.departments.show', $department) }}" class="hover:text-blue-600 dark:hover:text-blue-400 transition-colors" wire:navigate>
                                         {{ $department->name }}
                                     </a>
+                                    <div class="text-xs font-normal text-zinc-500 mt-0.5">{{ $department->institution->name }}</div>
                                 </flux:table.cell>
                                 <flux:table.cell class="text-zinc-600 dark:text-zinc-400">
                                     {{ $department->faculty ?? '—' }}
-                                </flux:table.cell>
-                                <flux:table.cell class="text-zinc-600 dark:text-zinc-400">
-                                    {{ $department->institution->name }}
                                 </flux:table.cell>
                                 <flux:table.cell class="text-zinc-600 dark:text-zinc-400">
                                     @if ($department->hod)
@@ -159,7 +156,7 @@ new #[Layout('layouts.app')] #[Title('Departments')] class extends Component {
                             </flux:table.row>
                         @empty
                             <flux:table.row>
-                                <flux:table.cell colspan="6" class="py-12 text-center text-zinc-500 dark:text-zinc-400">
+                                <flux:table.cell colspan="5" class="py-12 text-center text-zinc-500 dark:text-zinc-400">
                                     {{ __('No departments found.') }}
                                 </flux:table.cell>
                             </flux:table.row>

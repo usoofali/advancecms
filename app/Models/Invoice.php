@@ -172,4 +172,20 @@ class Invoice extends Model
             default => $this->category ? Str::headline($this->category) : 'General Fee',
         };
     }
+
+    public function semesterLabel(): ?string
+    {
+        if (! $this->semester) {
+            return null;
+        }
+
+        $name = trim((string) $this->semester->name);
+        if ($name === '') {
+            return null;
+        }
+
+        return str_contains(strtolower($name), 'semester')
+            ? ucfirst($name)
+            : ucfirst($name).' Semester';
+    }
 }

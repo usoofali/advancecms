@@ -11,6 +11,7 @@ use App\Models\Permission;
 use App\Models\Program;
 use App\Models\Receipt;
 use App\Models\Role;
+use App\Models\Semester;
 use App\Models\Student;
 use App\Models\StudentInvoice;
 use App\Models\User;
@@ -32,6 +33,7 @@ beforeEach(function (): void {
 it('allows payment verifier to see eligible ungenerated invoices and generate one for the student', function (): void {
     $institution = Institution::factory()->create();
     $session = AcademicSession::create(['name' => '2026/2027', 'status' => 'active']);
+    $secondSemester = Semester::create(['academic_session_id' => $session->id, 'name' => 'second', 'status' => 'active']);
     $deptA = Department::factory()->for($institution)->create(['name' => 'Community Health']);
     $deptB = Department::factory()->for($institution)->create(['name' => 'Medical Lab']);
 
@@ -57,6 +59,7 @@ it('allows payment verifier to see eligible ungenerated invoices and generate on
     $eligibleInvoice = Invoice::factory()->create([
         'institution_id' => $institution->id,
         'academic_session_id' => $session->id,
+        'semester_id' => $secondSemester->id,
         'department_id' => $deptA->id,
         'program_id' => $programA->id,
         'title' => 'CHEW Departmental Fee',
@@ -91,6 +94,7 @@ it('allows payment verifier to see eligible ungenerated invoices and generate on
         ->assertSeeText('Available Ungenerated Invoices')
         ->assertSeeText('CHEW Departmental Fee')
         ->assertSeeText('Examination Fee')
+        ->assertSeeText('Second Semester')
         ->assertSeeText('Generate Invoice')
         ->assertDontSeeText('MLT Lab Fee')
         ->call('generateStudentInvoice', $eligibleInvoice->id)
@@ -99,7 +103,13 @@ it('allows payment verifier to see eligible ungenerated invoices and generate on
     Livewire::test('pages::cms.invoices.invoice-index')
         ->assertSuccessful()
         ->assertSeeText('CHEW Departmental Fee')
-        ->assertSeeText('Examination Fee');
+        ->assertSeeText('Examination Fee')
+        ->assertSeeText('Second Semester');
+
+    Livewire::test('pages::cms.invoices.student-invoices', ['invoice' => $eligibleInvoice])
+        ->assertSuccessful()
+        ->assertSeeText('Examination Fee')
+        ->assertSeeText('Second Semester');
 
     $studentUser = User::where('email', $student->email)->firstOrFail();
     $this->actingAs($studentUser);
@@ -107,7 +117,8 @@ it('allows payment verifier to see eligible ungenerated invoices and generate on
     Livewire::test('pages::cms.students.portal-invoices')
         ->assertSuccessful()
         ->assertSeeText('CHEW Departmental Fee')
-        ->assertSeeText('Examination Fee');
+        ->assertSeeText('Examination Fee')
+        ->assertSeeText('Second Semester');
 
     $this->actingAs($verifier);
 

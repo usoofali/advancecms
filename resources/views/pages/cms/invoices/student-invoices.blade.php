@@ -35,7 +35,7 @@ new #[Layout('layouts.app')] #[Title('Manage Student Invoices')] class extends C
     {
         Gate::authorize('invoices.manage_students');
         
-        $this->invoice = $invoice;
+        $this->invoice = $invoice->loadMissing('semester');
     }
 
     public function studentInvoices()
@@ -312,7 +312,7 @@ new #[Layout('layouts.app')] #[Title('Manage Student Invoices')] class extends C
             <div class="min-w-0 flex-1">
                 <div class="flex flex-wrap items-center gap-2">
                     <flux:heading size="xl" class="break-words text-lg sm:text-xl leading-tight">Invoices for: {{ $invoice->title }}</flux:heading>
-                    <span class="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium leading-tight bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800/60 whitespace-nowrap">{{ $invoice->categoryLabel() }}</span>
+                    <x-invoice.badges :invoice="$invoice" />
                 </div>
                 <flux:subheading class="text-xs sm:text-sm text-zinc-500">Manage individual student records for this template.</flux:subheading>
             </div>

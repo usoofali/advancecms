@@ -60,7 +60,7 @@ new #[Layout('layouts.app')] #[Title('My Invoices')] class extends Component {
     public function materializedInvoices()
     {
         return StudentInvoice::where('student_id', $this->student()?->id)
-            ->with(['invoice.items', 'invoice.academicSession', 'payments.receipt'])
+            ->with(['invoice.items', 'invoice.academicSession', 'invoice.semester', 'payments.receipt'])
             ->when($this->search, function ($query) {
                 $term = trim($this->search);
                 $query->where(function ($outer) use ($term): void {
@@ -645,7 +645,7 @@ new #[Layout('layouts.app')] #[Title('My Invoices')] class extends Component {
                                             @if($isOrphan)
                                                 <flux:badge color="red" size="sm">{{ __('Orphaned') }}</flux:badge>
                                             @elseif($studentInvoice->invoice)
-                                                <span class="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium leading-tight bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800/60 whitespace-nowrap">{{ $studentInvoice->invoice->categoryLabel() }}</span>
+                                                <x-invoice.badges :invoice="$studentInvoice->invoice" />
                                             @endif
                                         </div>
                                         <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-zinc-500">
@@ -851,7 +851,7 @@ new #[Layout('layouts.app')] #[Title('My Invoices')] class extends Component {
                                 <div class="space-y-0.5">
                                     <div class="flex flex-wrap items-center gap-1.5">
                                         <span class="font-medium text-sm text-zinc-900 dark:text-white">{{ $invoice->title }}</span>
-                                        <span class="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium leading-tight bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800/60 whitespace-nowrap">{{ $invoice->categoryLabel() }}</span>
+                                        <x-invoice.badges :invoice="$invoice" />
                                     </div>
                                     <flux:text size="sm" class="text-zinc-500">{{ $invoice->academicSession?->name }}</flux:text>
                                 </div>

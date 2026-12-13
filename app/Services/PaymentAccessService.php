@@ -12,17 +12,24 @@ use Illuminate\Support\Collection;
 class PaymentAccessService
 {
     /**
-     * Get missing required invoices for accessing exam card.
+     * Get missing required invoices for accessing exam card (current session/semester + any unpaid previous sessions).
      * Returns an empty collection if access is granted.
      */
     public function getMissingInvoicesForExamCard(Student $student, AcademicSession $session, Semester $semester): Collection
     {
-        return $this->getMissingRequiredInvoices(
+        $currentMissing = $this->getMissingRequiredInvoices(
             $student,
             $session,
             $semester,
             'is_required_for_exams'
         );
+
+        $previousMissing = $this->getMissingPreviousSessionExamInvoices($student, $session);
+
+        return $currentMissing
+            ->merge($previousMissing)
+            ->unique('id')
+            ->values();
     }
 
     /**
@@ -104,6 +111,7 @@ class PaymentAccessService
         // 1. Check if there are ANY invoice templates flagged for this context/session/semester
         // that apply to this student (matching program/level etc.)
         $applicableInvoices = Invoice::where($flagColumn, true)
+            ->with(['academicSession', 'semester', 'items'])
             ->where('academic_session_id', $session->id)
             ->when($semester !== null, function ($q) use ($semester) {
                 $q->where(function ($inner) use ($semester) {
@@ -172,5 +180,96 @@ class PaymentAccessService
         }
 
         return $missingInvoices;
+    }
+
+    /**
+     * Retrieve any unpaid/under-threshold exam-required invoices from academic sessions prior to the selected session.
+     */
+    protected function getMissingPreviousSessionExamInvoices(Student $student, AcademicSession $currentSession): Collection
+    {
+        $currentStartYear = Student::sessionStartYear($currentSession);
+
+        $previousTemplates = Invoice::query()
+            ->with(['academicSession', 'semester', 'items'])
+            ->where('is_required_for_exams', true)
+            ->where('status', 'published')
+            ->where('institution_id', $student->institution_id)
+            ->whereHas('academicSession')
+            ->get()
+            ->filter(function (Invoice $invoice) use ($student, $currentStartYear): bool {
+                $invoiceSession = $invoice->academicSession;
+                if (! $invoiceSession) {
+                    return false;
+                }
+
+                $invoiceStartYear = Student::sessionStartYear($invoiceSession);
+                if ($invoiceStartYear >= $currentStartYear) {
+                    return false;
+                }
+
+                return $student->isEnrolledInSession($invoiceSession)
+                    && ! $student->exceedsProgramDurationInSession($invoiceSession);
+            });
+
+        if ($previousTemplates->isEmpty()) {
+            return collect();
+        }
+
+        $existingStudentInvoices = StudentInvoice::query()
+            ->where('student_id', $student->id)
+            ->whereIn('invoice_id', $previousTemplates->pluck('id'))
+            ->get()
+            ->keyBy('invoice_id');
+
+        $missing = collect();
+
+        foreach ($previousTemplates as $invoice) {
+            $requiredPercent = isset($invoice->required_percent_for_exams)
+                ? (int) $invoice->required_percent_for_exams
+                : 100;
+
+            if ($requiredPercent <= 0) {
+                continue;
+            }
+
+            /** @var StudentInvoice|null $studentInvoice */
+            $studentInvoice = $existingStudentInvoices->get($invoice->id);
+
+            if ($studentInvoice) {
+                if ($studentInvoice->status === 'cancelled' || $studentInvoice->status === 'paid') {
+                    continue;
+                }
+
+                $totalAmount = (float) ($studentInvoice->total_amount > 0 ? $studentInvoice->total_amount : $invoice->total_amount);
+                $amountPaid = (float) ($studentInvoice->amount_paid ?? 0);
+                $percentagePaid = $totalAmount > 0 ? ($amountPaid / $totalAmount) * 100.0 : 0.0;
+
+                if ($percentagePaid < ($requiredPercent - 0.001)) {
+                    $missing->push($invoice);
+                }
+
+                continue;
+            }
+
+            // Unmaterialized previous-session template: verify it targeted this student's department, program, and level in that session
+            if ((int) $invoice->department_id !== (int) $student->program?->department_id) {
+                continue;
+            }
+
+            if ($invoice->program_id && (int) $invoice->program_id !== (int) $student->program_id) {
+                continue;
+            }
+
+            if ($invoice->level) {
+                $levelInThatSession = $student->levelInSession($invoice->academicSession);
+                if ($levelInThatSession === null || (string) $levelInThatSession !== (string) $invoice->level) {
+                    continue;
+                }
+            }
+
+            $missing->push($invoice);
+        }
+
+        return $missing;
     }
 }

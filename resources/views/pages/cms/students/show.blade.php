@@ -332,7 +332,7 @@ new #[Layout('layouts.app')] #[Title('Student Profile')] class extends Component
     {
         $activeSession = AcademicSession::where('status', 'active')->first();
         $invoices = StudentInvoice::where('student_id', $this->student->id)
-            ->with(['invoice.academicSession', 'payments.receipt'])
+            ->with(['invoice.academicSession', 'invoice.semester', 'payments.receipt'])
             ->get();
         $hasUserAccount = User::where('email', $this->student->email)->exists();
 
@@ -357,7 +357,7 @@ new #[Layout('layouts.app')] #[Title('Student Profile')] class extends Component
             : collect();
 
         $selectedStudentInvoice = ($canVerifyPayments && $this->recordingStudentInvoiceId)
-            ? StudentInvoice::query()->with(['invoice', 'payments'])->where('student_id', $this->student->id)->find($this->recordingStudentInvoiceId)
+            ? StudentInvoice::query()->with(['invoice.semester', 'payments'])->where('student_id', $this->student->id)->find($this->recordingStudentInvoiceId)
             : null;
 
         return [
@@ -369,7 +369,7 @@ new #[Layout('layouts.app')] #[Title('Student Profile')] class extends Component
             'invoiceTotalDue' => $invoiceTotalDue,
             'registrationStatus' => $this->student->courseRegistrations()->whereHas('academicSession', fn ($q) => $q->where('status', 'active'))->exists() ? 'Registered' : 'Not Registered',
             'unitsEarned' => $this->student->results()->with('course')->get()->sum(fn ($r) => $r->course->credit_unit ?? 0),
-            'currentLevel' => $activeSession ? $this->student->currentLevel($activeSession) : '—',
+            'currentLevel' => $activeSession ? $this->student->cappedLevel($activeSession) : '—',
             'institutionLogo' => $this->student->institution->logo_path ? Storage::url($this->student->institution->logo_path) : null,
             'studentInvoices' => $paginatedInvoices,
             'availableInvoices' => $availableInvoices,
@@ -605,7 +605,7 @@ new #[Layout('layouts.app')] #[Title('Student Profile')] class extends Component
                                         @if ($isOrphan)
                                             <span class="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium leading-tight bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300 border border-red-200/70 dark:border-red-800/60 whitespace-nowrap">{{ __('Orphaned') }}</span>
                                         @elseif ($item->invoice)
-                                            <span class="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium leading-tight bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800/60 whitespace-nowrap">{{ $item->invoice->categoryLabel() }}</span>
+                                            <x-invoice.badges :invoice="$item->invoice" />
                                         @endif
                                         @if ($pendingCount > 0 && ! $isOrphan)
                                             <span class="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium leading-tight bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200/70 dark:border-amber-800/60 whitespace-nowrap">{{ $pendingCount }} {{ __('Pending') }}</span>
@@ -708,7 +708,7 @@ new #[Layout('layouts.app')] #[Title('Student Profile')] class extends Component
                                     <div class="min-w-0">
                                         <div class="flex flex-wrap items-center gap-1.5">
                                             <span class="font-medium text-sm text-zinc-900 dark:text-white break-words">{{ $availableInvoice->title }}</span>
-                                            <span class="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium leading-tight bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800/60 whitespace-nowrap">{{ $availableInvoice->categoryLabel() }}</span>
+                                            <x-invoice.badges :invoice="$availableInvoice" />
                                         </div>
                                         <div class="text-xs text-zinc-500">
                                             {{ $availableInvoice->academicSession?->name }} &bull; ₦{{ number_format((float) $availableInvoice->total_amount, 2) }}
@@ -912,9 +912,7 @@ new #[Layout('layouts.app')] #[Title('Student Profile')] class extends Component
                 <div class="rounded-xl bg-zinc-50 dark:bg-zinc-900 p-4 border border-zinc-200 dark:border-zinc-700/60 text-xs space-y-2">
                     <div class="flex flex-wrap items-center gap-1.5 font-semibold text-sm text-zinc-900 dark:text-white break-words">
                         <span>{{ $selectedStudentInvoice->invoice?->title }}</span>
-                        @if ($selectedStudentInvoice->invoice)
-                            <span class="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium leading-tight bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800/60 whitespace-nowrap">{{ $selectedStudentInvoice->invoice->categoryLabel() }}</span>
-                        @endif
+                        <x-invoice.badges :invoice="$selectedStudentInvoice->invoice" />
                     </div>
                     <div class="flex justify-between items-center gap-2 text-zinc-500">
                         <span>{{ __('Total Amount') }}</span>

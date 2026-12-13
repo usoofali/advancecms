@@ -8,6 +8,7 @@ use App\Models\Semester;
 use App\Models\Staff;
 use App\Models\Student;
 use App\Models\StudentCbtProfile;
+use App\Models\StudentInvoice;
 use App\Services\PaymentAccessService;
 use App\Services\StudentInvoiceService;
 use Livewire\Attributes\Layout;
@@ -100,9 +101,14 @@ new #[Layout('layouts.app')] #[Title('Examination Card')] class extends Componen
                 $missingInvoices = collect();
                 // Find what invoice is blocking so the UI can show its details
                 foreach ($missingTemplates as $template) {
-                    $inv = $invoiceService->materializeInvoice($this->student, $template);
+                    $inv = $invoiceService->materializeInvoice($this->student, $template)
+                        ?? StudentInvoice::query()
+                            ->where('student_id', $this->student->id)
+                            ->where('invoice_id', $template->id)
+                            ->where('status', '!=', 'cancelled')
+                            ->first();
                     if ($inv) {
-                        $missingInvoices->push($inv);
+                        $missingInvoices->push($inv->loadMissing(['invoice.academicSession', 'invoice.semester']));
                     }
                 }
             }
@@ -429,30 +435,24 @@ new #[Layout('layouts.app')] #[Title('Examination Card')] class extends Componen
                         Clearance & Approvals</h4>
                     <div class="grid grid-cols-2 gap-8">
                         <div class="text-center">
-                            <div class="h-10 flex items-end justify-center mb-1">
+                            <div class="h-14 sm:h-16 flex items-end justify-center mb-1.5">
                                 @if ($student->signature_path)
-                                    <img src="{{ asset('storage/' . $student->signature_path) }}" class="h-9 max-w-[140px] object-contain" alt="Student Signature">
+                                    <img src="{{ asset('storage/' . $student->signature_path) }}" class="h-12 max-w-[160px] object-contain" alt="Student Signature">
                                 @endif
                             </div>
                             <div class="border-b border-black mb-1.5"></div>
                             <span
-                                class="font-bold uppercase text-[8px] tracking-widest block text-zinc-600 print:text-black">{{ __('Student\'s Signature & Date') }}</span>
+                                class="font-bold uppercase text-[9px] tracking-widest block text-zinc-600 print:text-black">{{ __('Student\'s Signature & Date') }}</span>
                         </div>
                         <div class="text-center">
-                            <div class="h-10 flex items-end justify-center mb-1">
+                            <div class="h-14 sm:h-16 flex items-end justify-center mb-1.5">
                                 @if ($examOfficerSignature)
-                                    <img src="{{ $examOfficerSignature }}" class="h-9 max-w-[140px] object-contain" alt="Examination Officer Signature">
+                                    <img src="{{ $examOfficerSignature }}" class="h-12 sm:h-14 max-w-[180px] object-contain" alt="Examination Officer Signature">
                                 @endif
                             </div>
-                            <div class="border-b border-black mb-1.5 relative">
-                                {{-- Watermark stamp indicator --}}
-                                <div
-                                    class="absolute inset-0 flex items-center justify-center opacity-10 font-bold uppercase outline-2 outline -rotate-12 text-[9px] text-zinc-500">
-                                    EXAMINATION OFFICER OFFICIAL STAMP
-                                </div>
-                            </div>
+                            <div class="border-b border-black mb-1.5"></div>
                             <span
-                                class="font-bold uppercase text-[8px] tracking-widest block text-zinc-600 print:text-black">{{ __('Examination Officer Signature, Stamp & Date') }}</span>
+                                class="font-bold uppercase text-[10px] sm:text-[11px] tracking-widest block text-zinc-700 print:text-black">{{ __('Examination Officer Signature, Stamp & Date') }}</span>
                         </div>
                     </div>
                 </div>
@@ -498,13 +498,20 @@ new #[Layout('layouts.app')] #[Title('Examination Card')] class extends Componen
                                 @foreach ($missingInvoices as $inv)
                                     <div
                                         class="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4 shadow-sm flex items-center justify-between">
-                                        <div>
-                                            <div class="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                                                {{ $inv->invoice->title }}</div>
+                                        <div class="min-w-0 pr-3">
+                                            <div class="flex flex-wrap items-center gap-1.5">
+                                                <span class="text-sm font-semibold text-zinc-900 dark:text-zinc-100 break-words">
+                                                    {{ $inv->invoice->title }}
+                                                </span>
+                                                <x-invoice.badges :invoice="$inv->invoice" />
+                                            </div>
+                                            <div class="text-xs text-zinc-500 mt-0.5">
+                                                {{ $inv->invoice->academicSession?->name }}
+                                            </div>
                                             <div class="text-xs text-zinc-500 font-mono tracking-wider mt-1">
                                                 ₦{{ number_format($inv->balance, 2) }}</div>
                                         </div>
-                                        <flux:button href="{{ route('cms.students.portal-invoices', $inv->id) }}" variant="primary"
+                                        <flux:button href="{{ route('cms.students.portal-invoices') }}" variant="primary"
                                             size="sm" icon="credit-card" class="shrink-0">
                                             {{ __('Pay') }}
                                         </flux:button>

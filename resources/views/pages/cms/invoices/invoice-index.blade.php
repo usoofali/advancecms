@@ -35,7 +35,7 @@ new #[Layout('layouts.app')] #[Title('Invoices')] class extends Component
             ->when(!$user->hasRole('Super Admin'), fn ($q) => $q->where('institution_id', $user->institution_id))
             ->when($this->departmentFilter, fn ($q) => $q->where('department_id', $this->departmentFilter))
             ->when(!$this->departmentFilter && !empty($this->scopedDepartmentIds), fn ($q) => $q->whereIn('department_id', $this->scopedDepartmentIds))
-            ->with(['academicSession', 'items', 'institution', 'department', 'program'])
+            ->with(['academicSession', 'semester', 'items', 'institution', 'department', 'program'])
             ->withCount(['items', 'studentInvoices'])
             ->withSum('studentInvoices', 'amount_paid')
             ->withSum('studentInvoices', 'balance')
@@ -282,7 +282,7 @@ new #[Layout('layouts.app')] #[Title('Invoices')] class extends Component
                             <flux:table.cell>
                                 <div class="inline-flex flex-wrap items-center gap-1.5">
                                     <span class="font-medium text-sm text-zinc-900 dark:text-white">{{ $invoice->title }}</span>
-                                    <span class="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium leading-tight bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800/60 whitespace-nowrap">{{ $invoice->categoryLabel() }}</span>
+                                    <x-invoice.badges :invoice="$invoice" />
                                 </div>
                                 <flux:text size="sm" class="text-zinc-500">{{ $invoice->academicSession?->name }}</flux:text>
                                 @if($invoice->account_number)

@@ -324,6 +324,21 @@ class Student extends Model
     }
 
     /**
+     * Calculate the student's level for a given academic session, capped at the program's duration.
+     */
+    public function cappedLevel(AcademicSession $session): int
+    {
+        $level = $this->currentLevel($session);
+        $durationYears = (int) ($this->program?->duration_years ?? 0);
+
+        if ($durationYears <= 0) {
+            return $level;
+        }
+
+        return min($level, $durationYears * 100);
+    }
+
+    /**
      * Scope a query to students enrolled by the given session and within program duration.
      */
     public function scopeEnrolledInSession($query, AcademicSession $session)

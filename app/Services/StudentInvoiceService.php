@@ -54,7 +54,7 @@ class StudentInvoiceService
     {
         $publishedInvoices = Invoice::where('status', 'published')
             ->where('institution_id', $student->institution_id)
-            ->with(['academicSession', 'items'])
+            ->with(['academicSession', 'semester', 'items'])
             ->get();
 
         return $publishedInvoices->filter(function ($invoice) use ($student) {

@@ -54,7 +54,7 @@ class StudentDashboard extends Component
             'pending_balance' => $invoices->whereIn('status', ['unpaid', 'partial'])->sum('balance'),
             'registration_status' => $student ? ($student->courseRegistrations()->whereHas('academicSession', fn ($q) => $q->where('status', 'active'))->exists() ? 'Registered' : 'Not Registered') : 'N/A',
             'registered_courses_count' => $student ? $student->courseRegistrations()->whereHas('academicSession', fn ($q) => $q->where('status', 'active'))->count() : 0,
-            'current_level' => ($student && $activeSession) ? $student->currentLevel($activeSession) : '—',
+            'current_level' => ($student && $activeSession) ? $student->cappedLevel($activeSession) : '—',
             'paid_invoices_count' => $invoices->where('status', 'paid')->count(),
             'partial_invoices_count' => $invoices->where('status', 'partial')->count(),
             'unpaid_invoices_count' => $invoices->where('status', 'unpaid')->count(),

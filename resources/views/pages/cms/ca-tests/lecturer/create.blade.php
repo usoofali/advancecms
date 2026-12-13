@@ -1,11 +1,12 @@
 <?php
 
+use App\Models\AcademicSession;
 use App\Models\CaTest;
 use App\Models\Course;
-use App\Models\AcademicSession;
-use App\Models\Semester;
-use App\Models\Program;
 use App\Models\Department;
+use App\Models\Institution;
+use App\Models\Program;
+use App\Models\Semester;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -16,6 +17,7 @@ new #[Layout('layouts.app')] #[Title('Create/Edit CA Test')] class extends Compo
     #[Url]
     public $edit = null;
 
+    public string $institution_id = '';
     public string $title = '';
     public string $description = '';
 
@@ -39,11 +41,18 @@ new #[Layout('layouts.app')] #[Title('Create/Edit CA Test')] class extends Compo
 
     public function mount(): void
     {
-        Gate::authorize('ca_tests.create'); // Or ca_tests.edit if edit
+        Gate::authorize($this->edit ? 'ca_tests.edit' : 'ca_tests.create');
+
+        $user = auth()->user();
+        $isSuperAdmin = $user->hasRole('Super Admin');
 
         if ($this->edit) {
-            $test = CaTest::findOrFail($this->edit);
-            // Verify access to this test? The backend will protect on save.
+            $test = CaTest::with('course')->findOrFail($this->edit);
+            if (! $isSuperAdmin && $user->institution_id && (int) $test->institution_id !== (int) $user->institution_id) {
+                abort(403, 'Unauthorized action.');
+            }
+
+            $this->institution_id = (string) ($test->institution_id ?? $test->course?->institution_id ?? '');
             $this->title = $test->title;
             $this->description = $test->description ?? '';
             $this->academic_session_id = $test->academic_session_id;
@@ -63,7 +72,15 @@ new #[Layout('layouts.app')] #[Title('Create/Edit CA Test')] class extends Compo
             $this->show_results = $test->show_results ?? true;
             $this->start_date = $test->start_date ? $test->start_date->format('Y-m-d\TH:i') : '';
             $this->end_date = $test->end_date ? $test->end_date->format('Y-m-d\TH:i') : '';
+        } elseif (! $isSuperAdmin && $user->institution_id) {
+            $this->institution_id = (string) $user->institution_id;
         }
+    }
+
+    public function updatedInstitutionId(): void
+    {
+        $this->filter_program_id = '';
+        $this->course_id = '';
     }
 
     public function updatedAcademicSessionId(): void
@@ -84,25 +101,36 @@ new #[Layout('layouts.app')] #[Title('Create/Edit CA Test')] class extends Compo
 
     public function with(): array
     {
-        $instId = auth()->user()->institution_id;
         $user = auth()->user();
 
         $isSuperAdmin = $user->hasRole('Super Admin');
         $isInstAdmin = $user->hasRole('Institutional Admin');
-        $scopedDeptIds = array_unique(array_merge(
+        $canSwitchInstitution = $isSuperAdmin || ! $user->institution_id;
+        $scopedDeptIds = $isSuperAdmin ? [] : array_unique(array_merge(
             $user->getScopedModelIds('Head of Department (HOD)', Department::class),
             $user->getScopedModelIds('Academic Secretary', Department::class),
             $user->getScopedModelIds('Exam Officer', Department::class)
         ));
-        $isRestrictedLecturer = !$isSuperAdmin && !$isInstAdmin && empty($scopedDeptIds);
+
+        $effectiveInstId = $canSwitchInstitution
+            ? ($this->institution_id !== '' ? (int) $this->institution_id : null)
+            : $user->institution_id;
 
         return [
-            'programs' => Program::where('institution_id', $instId)->get(),
-            'sessions' => AcademicSession::all(),
-            'availableCourses' => Course::where('institution_id', $instId)
-                ->when($this->filter_program_id, fn($q) => $q->where('program_id', $this->filter_program_id))
-                ->when($this->filter_level, fn($q) => $q->where('level', $this->filter_level))
-                ->when(!$isSuperAdmin && !$isInstAdmin, function ($q) use ($user, $scopedDeptIds) {
+            'canSwitchInstitution' => $canSwitchInstitution,
+            'institutions' => $canSwitchInstitution ? Institution::orderBy('name')->get() : collect(),
+            'programs' => Program::query()
+                ->when($effectiveInstId, fn ($q) => $q->where('institution_id', $effectiveInstId))
+                ->when(! empty($scopedDeptIds), fn ($q) => $q->whereIn('department_id', $scopedDeptIds))
+                ->orderBy('name')
+                ->get(),
+            'sessions' => AcademicSession::orderByDesc('id')->get(),
+            'availableCourses' => Course::query()
+                ->with('institution')
+                ->when($effectiveInstId, fn ($q) => $q->where('institution_id', $effectiveInstId))
+                ->when($this->filter_program_id, fn ($q) => $q->where('program_id', $this->filter_program_id))
+                ->when($this->filter_level, fn ($q) => $q->where('level', $this->filter_level))
+                ->when(! $isSuperAdmin && ! $isInstAdmin, function ($q) use ($user, $scopedDeptIds) {
                     $q->where(function ($subQ) use ($user, $scopedDeptIds) {
                         $subQ->whereIn('id', function ($allocQ) use ($user) {
                             $allocQ->select('course_id')
@@ -110,7 +138,7 @@ new #[Layout('layouts.app')] #[Title('Create/Edit CA Test')] class extends Compo
                                 ->where('user_id', $user->id);
                         });
 
-                        if (!empty($scopedDeptIds)) {
+                        if (! empty($scopedDeptIds)) {
                             $subQ->orWhereIn('department_id', $scopedDeptIds);
                         }
                     });
@@ -123,15 +151,16 @@ new #[Layout('layouts.app')] #[Title('Create/Edit CA Test')] class extends Compo
 
     public function save(): void
     {
+        Gate::authorize($this->edit ? 'ca_tests.edit' : 'ca_tests.create');
+
         $user = auth()->user();
         $isSuperAdmin = $user->hasRole('Super Admin');
         $isInstAdmin = $user->hasRole('Institutional Admin');
-        $scopedDeptIds = array_unique(array_merge(
+        $scopedDeptIds = $isSuperAdmin ? [] : array_unique(array_merge(
             $user->getScopedModelIds('Head of Department (HOD)', Department::class),
             $user->getScopedModelIds('Academic Secretary', Department::class),
             $user->getScopedModelIds('Exam Officer', Department::class)
         ));
-        $isRestrictedLecturer = !$isSuperAdmin && !$isInstAdmin && empty($scopedDeptIds);
 
         $this->validate([
             'title' => 'required|string|max:255',
@@ -140,16 +169,23 @@ new #[Layout('layouts.app')] #[Title('Create/Edit CA Test')] class extends Compo
                 'required',
                 'exists:courses,id',
                 function ($attribute, $value, $fail) use ($user, $scopedDeptIds, $isSuperAdmin, $isInstAdmin) {
-                    if (!$isSuperAdmin && !$isInstAdmin) {
+                    $course = Course::find($value);
+
+                    if (! $isSuperAdmin && $user->institution_id && $course && (int) $course->institution_id !== (int) $user->institution_id) {
+                        $fail('This course does not belong to your institution.');
+
+                        return;
+                    }
+
+                    if (! $isSuperAdmin && ! $isInstAdmin) {
                         $isAllocated = \Illuminate\Support\Facades\DB::table('course_allocations')
                             ->where('user_id', $user->id)
                             ->where('course_id', $value)
                             ->exists();
 
-                        $course = \App\Models\Course::find($value);
-                        $isScoped = $course && !empty($scopedDeptIds) && in_array($course->department_id, $scopedDeptIds);
+                        $isScoped = $course && ! empty($scopedDeptIds) && in_array($course->department_id, $scopedDeptIds);
 
-                        if (!$isAllocated && !$isScoped) {
+                        if (! $isAllocated && ! $isScoped) {
                             $fail('You are not authorized to create a test for this course.');
                         }
                     }
@@ -162,13 +198,13 @@ new #[Layout('layouts.app')] #[Title('Create/Edit CA Test')] class extends Compo
             'end_date' => 'nullable|date|after_or_equal:start_date',
         ]);
 
-        $course = Course::find($this->course_id);
+        $course = Course::findOrFail($this->course_id);
         $semesterName = $course->semester == 1 ? 'first' : 'second';
         $semester = Semester::where('academic_session_id', $this->academic_session_id)
             ->where('name', $semesterName)
             ->first();
 
-        if (!$semester) {
+        if (! $semester) {
             $this->addError('course_id', 'The semester for this course is not configured in the selected academic session.');
             return;
         }
@@ -176,7 +212,7 @@ new #[Layout('layouts.app')] #[Title('Create/Edit CA Test')] class extends Compo
         $this->semester_id = $semester->id;
 
         $data = [
-            'institution_id' => $user->institution_id,
+            'institution_id' => $course->institution_id ?: ($this->institution_id !== '' ? (int) $this->institution_id : $user->institution_id),
             'academic_session_id' => $this->academic_session_id,
             'semester_id' => $this->semester_id,
             'course_id' => $this->course_id,
@@ -196,6 +232,9 @@ new #[Layout('layouts.app')] #[Title('Create/Edit CA Test')] class extends Compo
 
         if ($this->edit) {
             $test = CaTest::findOrFail($this->edit);
+            if (! $isSuperAdmin && $user->institution_id && (int) $test->institution_id !== (int) $user->institution_id) {
+                abort(403, 'Unauthorized action.');
+            }
             $test->update($data);
             $message = 'CA Test updated successfully.';
         } else {
@@ -241,6 +280,15 @@ new #[Layout('layouts.app')] #[Title('Create/Edit CA Test')] class extends Compo
                         </flux:heading>
                     </div>
 
+                    @if ($canSwitchInstitution)
+                        <flux:select label="{{ __('Institution') }}" wire:model.live="institution_id">
+                            <option value="">{{ __('All Institutions') }}</option>
+                            @foreach ($institutions as $institution)
+                                <option value="{{ $institution->id }}">{{ $institution->acronym ? $institution->acronym . ' - ' : '' }}{{ $institution->name }}</option>
+                            @endforeach
+                        </flux:select>
+                    @endif
+
                     <flux:select label="{{ __('Academic Session') }}" wire:model.live="academic_session_id" required>
                         <option value="">{{ __('Select Session') }}</option>
                         @foreach ($sessions as $session)
@@ -267,7 +315,7 @@ new #[Layout('layouts.app')] #[Title('Create/Edit CA Test')] class extends Compo
                         <option value="">{{ __('-- Select Course --') }}</option>
                         @foreach ($availableCourses->sortBy(['semester', 'course_code']) as $course)
                             <option value="{{ $course->id }}">{{ $course->course_code }} - {{ $course->title }} (Semester:
-                                {{ $course->semester }})
+                                {{ $course->semester }})@if($canSwitchInstitution && $institution_id === '' && $course->institution) [{{ $course->institution->acronym ?: $course->institution->name }}]@endif
                             </option>
                         @endforeach
                     </flux:select>

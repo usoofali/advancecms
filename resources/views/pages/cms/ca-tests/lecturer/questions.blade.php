@@ -1,20 +1,25 @@
 <?php
 
-use App\Models\CaTest;
 use App\Models\CaQuestion;
 use App\Models\CaQuestionOption;
+use App\Models\CaTest;
+use App\Models\Department;
+use App\Models\Institution;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
 use Livewire\Component;
-use Livewire\WithPagination;
 use Livewire\WithFileUploads;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
+use Livewire\WithPagination;
 
 new #[Layout('layouts.app')] #[Title('Manage CA Questions')] class extends Component {
     use WithPagination, WithFileUploads;
+
+    #[Url]
+    public string $institution_id = '';
 
     #[Url]
     public $test_id = null;
@@ -36,19 +41,37 @@ new #[Layout('layouts.app')] #[Title('Manage CA Questions')] class extends Compo
     public bool $showImportModal = false;
     public $csvFile;
 
+    public function updatedInstitutionId(): void
+    {
+        $this->test_id = null;
+        $this->resetPage();
+    }
+
+    public function updatedTestId(): void
+    {
+        $this->resetPage();
+    }
+
     public function with(): array
     {
         $user = auth()->user();
         $isSuperAdmin = $user->hasRole('Super Admin');
         $isInstAdmin = $user->hasRole('Institutional Admin');
-        $scopedDeptIds = array_unique(array_merge(
-            $user->getScopedModelIds('Head of Department (HOD)', \App\Models\Department::class),
-            $user->getScopedModelIds('Academic Secretary', \App\Models\Department::class),
-            $user->getScopedModelIds('Exam Officer', \App\Models\Department::class)
+        $canSwitchInstitution = $isSuperAdmin || ! $user->institution_id;
+        $scopedDeptIds = $isSuperAdmin ? [] : array_unique(array_merge(
+            $user->getScopedModelIds('Head of Department (HOD)', Department::class),
+            $user->getScopedModelIds('Academic Secretary', Department::class),
+            $user->getScopedModelIds('Exam Officer', Department::class)
         ));
-        $isRestrictedLecturer = !$isSuperAdmin && !$isInstAdmin && empty($scopedDeptIds);
+        $isRestrictedLecturer = ! $isSuperAdmin && ! $isInstAdmin && empty($scopedDeptIds);
 
-        $tests = CaTest::where('institution_id', $user->institution_id)
+        $effectiveInstId = $canSwitchInstitution
+            ? ($this->institution_id !== '' ? (int) $this->institution_id : null)
+            : $user->institution_id;
+
+        $tests = CaTest::query()
+            ->with(['institution', 'course'])
+            ->when($effectiveInstId, fn ($q) => $q->where('institution_id', $effectiveInstId))
             ->when($isRestrictedLecturer, function ($query) use ($user) {
                 $query->whereIn('course_id', function ($sub) use ($user) {
                     $sub->select('course_id')
@@ -56,24 +79,30 @@ new #[Layout('layouts.app')] #[Title('Manage CA Questions')] class extends Compo
                         ->where('user_id', $user->id);
                 });
             })
-            ->when(!empty($scopedDeptIds) && !$isSuperAdmin && !$isInstAdmin, function ($query) use ($scopedDeptIds) {
+            ->when(! empty($scopedDeptIds) && ! $isSuperAdmin && ! $isInstAdmin, function ($query) use ($scopedDeptIds) {
                 $query->whereHas('course', function ($cq) use ($scopedDeptIds) {
                     $cq->whereIn('department_id', $scopedDeptIds);
                 });
             })
+            ->orderByDesc('created_at')
             ->get();
 
         $selectedTest = null;
         $questions = [];
 
         if ($this->test_id) {
-            $selectedTest = CaTest::find($this->test_id);
+            $selectedTest = CaTest::with(['institution', 'course'])
+                ->where('id', $this->test_id)
+                ->when(! $canSwitchInstitution, fn ($q) => $q->where('institution_id', $user->institution_id))
+                ->first();
             if ($selectedTest) {
-                $questions = CaQuestion::where('ca_test_id', $this->test_id)->with('options')->paginate(50);
+                $questions = CaQuestion::where('ca_test_id', $selectedTest->id)->with('options')->paginate(50);
             }
         }
 
         return [
+            'canSwitchInstitution' => $canSwitchInstitution,
+            'institutions' => $canSwitchInstitution ? Institution::orderBy('name')->get() : collect(),
             'tests' => $tests,
             'selectedTest' => $selectedTest,
             'questions' => $questions,
@@ -405,6 +434,26 @@ new #[Layout('layouts.app')] #[Title('Manage CA Questions')] class extends Compo
         <flux:button variant="ghost" :href="route('cms.ca-tests.lecturer.index')" wire:navigate icon="arrow-left" class="self-start sm:self-auto">
             {{ __('Back to CA Tests') }}
         </flux:button>
+    </div>
+
+    <div class="mb-6 grid grid-cols-1 {{ $canSwitchInstitution ? 'md:grid-cols-3' : '' }} gap-4">
+        @if ($canSwitchInstitution)
+            <flux:select wire:model.live="institution_id" label="{{ __('Institution') }}">
+                <option value="">{{ __('All Institutions') }}</option>
+                @foreach ($institutions as $institution)
+                    <option value="{{ $institution->id }}">{{ $institution->acronym ?: $institution->name }}</option>
+                @endforeach
+            </flux:select>
+        @endif
+
+        <flux:select wire:model.live="test_id" label="{{ __('CA Test') }}" class="{{ $canSwitchInstitution ? 'md:col-span-2' : '' }}">
+            <option value="">{{ __('-- Select CA Test --') }}</option>
+            @foreach ($tests as $t)
+                <option value="{{ $t->id }}">
+                    {{ $t->title }}@if($t->course) ({{ $t->course->course_code }})@endif@if($canSwitchInstitution && $institution_id === '' && $t->institution) [{{ $t->institution->acronym ?: $t->institution->name }}]@endif
+                </option>
+            @endforeach
+        </flux:select>
     </div>
 
     @if($selectedTest)

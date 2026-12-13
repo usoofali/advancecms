@@ -1,8 +1,10 @@
 <?php
 
-use App\Models\CaTest;
 use App\Models\CaBlock;
+use App\Models\CaTest;
 use App\Models\CourseRegistration;
+use App\Models\Department;
+use App\Models\Institution;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -14,12 +16,21 @@ new #[Layout('layouts.app')] #[Title('Manage CA Access')] class extends Componen
     use WithPagination;
 
     #[Url]
+    public string $institution_id = '';
+
+    #[Url]
     public $test_id = null;
 
     public $reason = '';
     public $showBlockModal = false;
     public $studentToBlock = null;
     public string $search = '';
+
+    public function updatedInstitutionId(): void
+    {
+        $this->test_id = null;
+        $this->resetPage();
+    }
 
     public function updatedSearch(): void
     {
@@ -33,22 +44,23 @@ new #[Layout('layouts.app')] #[Title('Manage CA Access')] class extends Componen
 
     public function getSelectedTestProperty()
     {
-        if (!$this->test_id)
+        if (! $this->test_id) {
             return null;
+        }
 
         $user = auth()->user();
         $isSuperAdmin = $user->hasRole('Super Admin');
         $isInstAdmin = $user->hasRole('Institutional Admin');
-        $scopedDeptIds = array_unique(array_merge(
-            $user->getScopedModelIds('Head of Department (HOD)', \App\Models\Department::class),
-            $user->getScopedModelIds('Academic Secretary', \App\Models\Department::class),
-            $user->getScopedModelIds('Exam Officer', \App\Models\Department::class)
+        $canSwitchInstitution = $isSuperAdmin || ! $user->institution_id;
+        $scopedDeptIds = $isSuperAdmin ? [] : array_unique(array_merge(
+            $user->getScopedModelIds('Head of Department (HOD)', Department::class),
+            $user->getScopedModelIds('Academic Secretary', Department::class),
+            $user->getScopedModelIds('Exam Officer', Department::class)
         ));
-        $isRestrictedLecturer = !$isSuperAdmin && !$isInstAdmin && empty($scopedDeptIds);
 
         return CaTest::where('id', $this->test_id)
-            ->where('institution_id', $user->institution_id)
-            ->when(!$isSuperAdmin && !$isInstAdmin, function ($q) use ($user, $scopedDeptIds) {
+            ->when(! $canSwitchInstitution, fn ($q) => $q->where('institution_id', $user->institution_id))
+            ->when(! $isSuperAdmin && ! $isInstAdmin, function ($q) use ($user, $scopedDeptIds) {
                 $q->where(function ($subQ) use ($user, $scopedDeptIds) {
                     $subQ->whereIn('course_id', function ($allocQ) use ($user) {
                         $allocQ->select('course_id')
@@ -56,7 +68,7 @@ new #[Layout('layouts.app')] #[Title('Manage CA Access')] class extends Componen
                             ->where('user_id', $user->id);
                     });
 
-                    if (!empty($scopedDeptIds)) {
+                    if (! empty($scopedDeptIds)) {
                         $subQ->orWhereHas('course', function ($cq) use ($scopedDeptIds) {
                             $cq->whereIn('department_id', $scopedDeptIds);
                         });
@@ -124,15 +136,21 @@ new #[Layout('layouts.app')] #[Title('Manage CA Access')] class extends Componen
         $user = auth()->user();
         $isSuperAdmin = $user->hasRole('Super Admin');
         $isInstAdmin = $user->hasRole('Institutional Admin');
-        $scopedDeptIds = array_unique(array_merge(
-            $user->getScopedModelIds('Head of Department (HOD)', \App\Models\Department::class),
-            $user->getScopedModelIds('Academic Secretary', \App\Models\Department::class),
-            $user->getScopedModelIds('Exam Officer', \App\Models\Department::class)
+        $canSwitchInstitution = $isSuperAdmin || ! $user->institution_id;
+        $scopedDeptIds = $isSuperAdmin ? [] : array_unique(array_merge(
+            $user->getScopedModelIds('Head of Department (HOD)', Department::class),
+            $user->getScopedModelIds('Academic Secretary', Department::class),
+            $user->getScopedModelIds('Exam Officer', Department::class)
         ));
-        $isRestrictedLecturer = !$isSuperAdmin && !$isInstAdmin && empty($scopedDeptIds);
 
-        $tests = CaTest::where('institution_id', $user->institution_id)
-            ->when(!$isSuperAdmin && !$isInstAdmin, function ($q) use ($user, $scopedDeptIds) {
+        $effectiveInstId = $canSwitchInstitution
+            ? ($this->institution_id !== '' ? (int) $this->institution_id : null)
+            : $user->institution_id;
+
+        $tests = CaTest::query()
+            ->with(['institution', 'course'])
+            ->when($effectiveInstId, fn ($q) => $q->where('institution_id', $effectiveInstId))
+            ->when(! $isSuperAdmin && ! $isInstAdmin, function ($q) use ($user, $scopedDeptIds) {
                 $q->where(function ($subQ) use ($user, $scopedDeptIds) {
                     $subQ->whereIn('course_id', function ($allocQ) use ($user) {
                         $allocQ->select('course_id')
@@ -140,13 +158,14 @@ new #[Layout('layouts.app')] #[Title('Manage CA Access')] class extends Componen
                             ->where('user_id', $user->id);
                     });
 
-                    if (!empty($scopedDeptIds)) {
+                    if (! empty($scopedDeptIds)) {
                         $subQ->orWhereHas('course', function ($cq) use ($scopedDeptIds) {
                             $cq->whereIn('department_id', $scopedDeptIds);
                         });
                     }
                 });
             })
+            ->orderByDesc('created_at')
             ->get();
 
         $students = collect();
@@ -176,6 +195,8 @@ new #[Layout('layouts.app')] #[Title('Manage CA Access')] class extends Componen
         }
 
         return [
+            'canSwitchInstitution' => $canSwitchInstitution,
+            'institutions' => $canSwitchInstitution ? Institution::orderBy('name')->get() : collect(),
             'tests' => $tests,
             'students' => $students,
             'selectedTest' => $test,
@@ -194,11 +215,22 @@ new #[Layout('layouts.app')] #[Title('Manage CA Access')] class extends Componen
         </flux:button>
     </div>
 
-    <div class="mb-6">
-        <flux:select wire:model.live="test_id" label="{{ __('Select CA Test to manage access') }}">
+    <div class="mb-6 grid grid-cols-1 {{ $canSwitchInstitution ? 'md:grid-cols-3' : '' }} gap-4">
+        @if ($canSwitchInstitution)
+            <flux:select wire:model.live="institution_id" label="{{ __('Institution') }}">
+                <option value="">{{ __('All Institutions') }}</option>
+                @foreach ($institutions as $institution)
+                    <option value="{{ $institution->id }}">{{ $institution->acronym ?: $institution->name }}</option>
+                @endforeach
+            </flux:select>
+        @endif
+
+        <flux:select wire:model.live="test_id" label="{{ __('Select CA Test to manage access') }}" class="{{ $canSwitchInstitution ? 'md:col-span-2' : '' }}">
             <option value="">{{ __('-- Choose a Test --') }}</option>
             @foreach($tests as $test)
-                <option value="{{ $test->id }}">{{ $test->title }} ({{ $test->course->course_code }})</option>
+                <option value="{{ $test->id }}">
+                    {{ $test->title }} ({{ $test->course?->course_code }})@if($canSwitchInstitution && $institution_id === '' && $test->institution) [{{ $test->institution->acronym ?: $test->institution->name }}]@endif
+                </option>
             @endforeach
         </flux:select>
     </div>
@@ -225,12 +257,13 @@ new #[Layout('layouts.app')] #[Title('Manage CA Access')] class extends Componen
                     @php
                         $activeBlocks = $registration->student->caBlocks;
                         $hasUserBlocked = $activeBlocks->where('ca_test_id', $this->test_id)->where('blocked_by_id', auth()->id())->isNotEmpty();
+                        $studentName = $registration->student?->user?->name ?? $registration->student?->full_name ?? __('Unknown Student');
                     @endphp
                     <flux:table.row>
                         <flux:table.cell>
                             <div class="flex items-center gap-3">
-                                <flux:avatar size="sm" :name="$registration->student->user->name" />
-                                <span class="font-medium">{{ $registration->student->user->name }}</span>
+                                <flux:avatar size="sm" :name="$studentName" />
+                                <span class="font-medium">{{ $studentName }}</span>
                             </div>
                         </flux:table.cell>
                         <flux:table.cell>{{ $registration->student->matric_number }}</flux:table.cell>

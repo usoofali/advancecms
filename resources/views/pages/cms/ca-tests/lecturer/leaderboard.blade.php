@@ -1,8 +1,13 @@
 <?php
 
+use App\Models\AcademicSession;
 use App\Models\CaResult;
-use App\Models\StudentCoin;
 use App\Models\Course;
+use App\Models\Department;
+use App\Models\Institution;
+use App\Models\Program;
+use App\Models\Semester;
+use App\Models\StudentCoin;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -13,6 +18,9 @@ use Livewire\WithPagination;
 new #[Layout('layouts.app')] #[Title('Staff CA Leaderboards')] class extends Component {
     use WithPagination;
     public string $tab = 'coins'; // 'coins' or 'academic'
+
+    #[Url]
+    public string $institution_id = '';
 
     #[Url]
     public $session_id = '';
@@ -28,6 +36,14 @@ new #[Layout('layouts.app')] #[Title('Staff CA Leaderboards')] class extends Com
 
     #[Url]
     public $course_id = '';
+
+    public function updatedInstitutionId(): void
+    {
+        $this->program_id = '';
+        $this->level = '';
+        $this->course_id = '';
+        $this->resetPage();
+    }
 
     public function updatedSessionId()
     {
@@ -70,30 +86,43 @@ new #[Layout('layouts.app')] #[Title('Staff CA Leaderboards')] class extends Com
         $user = auth()->user();
         $isSuperAdmin = $user->hasRole('Super Admin');
         $isInstAdmin = $user->hasRole('Institutional Admin');
-        $scopedDeptIds = array_unique(array_merge(
-            $user->getScopedModelIds('Head of Department (HOD)', \App\Models\Department::class),
-            $user->getScopedModelIds('Academic Secretary', \App\Models\Department::class),
-            $user->getScopedModelIds('Exam Officer', \App\Models\Department::class)
+        $canSwitchInstitution = $isSuperAdmin || ! $user->institution_id;
+        $scopedDeptIds = $isSuperAdmin ? [] : array_unique(array_merge(
+            $user->getScopedModelIds('Head of Department (HOD)', Department::class),
+            $user->getScopedModelIds('Academic Secretary', Department::class),
+            $user->getScopedModelIds('Exam Officer', Department::class)
         ));
-        $isRestrictedLecturer = !$isSuperAdmin && !$isInstAdmin && empty($scopedDeptIds);
+        $isRestrictedLecturer = ! $isSuperAdmin && ! $isInstAdmin && empty($scopedDeptIds);
 
-        $sessions = \App\Models\AcademicSession::all();
-        $semesters = $this->session_id ? \App\Models\Semester::where('academic_session_id', $this->session_id)->get() : collect();
-        $programs = \App\Models\Program::where('institution_id', $user->institution_id)->get();
+        $effectiveInstId = $canSwitchInstitution
+            ? ($this->institution_id !== '' ? (int) $this->institution_id : null)
+            : $user->institution_id;
+
+        $institutions = $canSwitchInstitution ? Institution::orderBy('name')->get() : collect();
+        $sessions = AcademicSession::orderByDesc('id')->get();
+        $semesters = $this->session_id ? Semester::where('academic_session_id', $this->session_id)->get() : collect();
+        $programs = Program::query()
+            ->when($effectiveInstId, fn ($q) => $q->where('institution_id', $effectiveInstId))
+            ->when(! empty($scopedDeptIds), fn ($q) => $q->whereIn('department_id', $scopedDeptIds))
+            ->orderBy('name')
+            ->get();
         $levels = [100, 200, 300, 400, 500, 600];
 
-        $myCourses = Course::when($isRestrictedLecturer, function ($q) use ($user) {
-            $q->whereIn('id', function ($sub) use ($user) {
-                $sub->select('course_id')
-                    ->from('course_allocations')
-                    ->where('user_id', $user->id);
-            });
-        })
-            ->when(!empty($scopedDeptIds) && !$isSuperAdmin && !$isInstAdmin, function ($q) use ($scopedDeptIds) {
+        $myCourses = Course::query()
+            ->with('institution')
+            ->when($effectiveInstId, fn ($q) => $q->where('institution_id', $effectiveInstId))
+            ->when($isRestrictedLecturer, function ($q) use ($user) {
+                $q->whereIn('id', function ($sub) use ($user) {
+                    $sub->select('course_id')
+                        ->from('course_allocations')
+                        ->where('user_id', $user->id);
+                });
+            })
+            ->when(! empty($scopedDeptIds) && ! $isSuperAdmin && ! $isInstAdmin, function ($q) use ($scopedDeptIds) {
                 $q->whereIn('department_id', $scopedDeptIds);
             })
-            ->when($this->program_id, fn($q) => $q->where('program_id', $this->program_id))
-            ->when($this->level, fn($q) => $q->where('level', $this->level))
+            ->when($this->program_id, fn ($q) => $q->where('program_id', $this->program_id))
+            ->when($this->level, fn ($q) => $q->where('level', $this->level))
             ->when($this->semester_id, function ($q) use ($semesters) {
                 $sem = $semesters->firstWhere('id', $this->semester_id);
                 if ($sem) {
@@ -107,16 +136,19 @@ new #[Layout('layouts.app')] #[Title('Staff CA Leaderboards')] class extends Com
         $academicLeaders = collect();
 
         if ($this->tab === 'coins') {
-            $coinLeaders = StudentCoin::whereHas('student.user', function ($q) use ($user) {
-                $q->where('institution_id', $user->institution_id);
-            })
+            $coinLeaders = StudentCoin::query()
+                ->when($effectiveInstId, function ($q) use ($effectiveInstId) {
+                    $q->whereHas('student', fn ($sq) => $sq->where('institution_id', $effectiveInstId));
+                })
                 ->with('student.user')
                 ->orderByDesc('total_coins')
                 ->paginate(20);
         } else {
             $academicLeaders = CaResult::selectRaw('student_id, SUM(normalized_score) as total_normalized')
-                ->whereHas('caTest', function ($q) use ($user, $isRestrictedLecturer, $scopedDeptIds) {
-                    $q->where('institution_id', $user->institution_id);
+                ->whereHas('caTest', function ($q) use ($user, $isRestrictedLecturer, $scopedDeptIds, $isSuperAdmin, $isInstAdmin, $effectiveInstId) {
+                    if ($effectiveInstId) {
+                        $q->where('institution_id', $effectiveInstId);
+                    }
 
                     if ($this->session_id) {
                         $q->where('academic_session_id', $this->session_id);
@@ -141,7 +173,7 @@ new #[Layout('layouts.app')] #[Title('Staff CA Leaderboards')] class extends Com
                             $q->whereIn('course_id', function ($allocQ) use ($user) {
                                 $allocQ->select('course_id')->from('course_allocations')->where('user_id', $user->id);
                             });
-                        } elseif (!empty($scopedDeptIds) && !$isSuperAdmin && !$isInstAdmin) {
+                        } elseif (! empty($scopedDeptIds) && ! $isSuperAdmin && ! $isInstAdmin) {
                             $q->whereHas('course', function ($cq) use ($scopedDeptIds) {
                                 $cq->whereIn('department_id', $scopedDeptIds);
                             });
@@ -155,6 +187,8 @@ new #[Layout('layouts.app')] #[Title('Staff CA Leaderboards')] class extends Com
         }
 
         return [
+            'canSwitchInstitution' => $canSwitchInstitution,
+            'institutions' => $institutions,
             'sessions' => $sessions,
             'semesters' => $semesters,
             'programs' => $programs,
@@ -189,6 +223,17 @@ new #[Layout('layouts.app')] #[Title('Staff CA Leaderboards')] class extends Com
     </div>
 
     <div>
+        @if ($canSwitchInstitution && $tab === 'coins')
+            <div class="mb-6 max-w-xs">
+                <flux:select wire:model.live="institution_id" label="{{ __('Institution') }}">
+                    <option value="">{{ __('All Institutions') }}</option>
+                    @foreach ($institutions as $institution)
+                        <option value="{{ $institution->id }}">{{ $institution->acronym ?: $institution->name }}</option>
+                    @endforeach
+                </flux:select>
+            </div>
+        @endif
+
         @if($tab === 'coins')
             <flux:table :paginate="$coinLeaders">
                 <flux:table.columns>
@@ -199,6 +244,9 @@ new #[Layout('layouts.app')] #[Title('Staff CA Leaderboards')] class extends Com
 
                 <flux:table.rows>
                     @forelse ($coinLeaders as $index => $leader)
+                        @php
+                            $coinStudentName = $leader->student?->user?->name ?? $leader->student?->full_name ?? __('Unknown Student');
+                        @endphp
                         <flux:table.row>
                             <flux:table.cell>
                                 @if($index === 0 && $coinLeaders->currentPage() === 1) 🥇
@@ -210,9 +258,9 @@ new #[Layout('layouts.app')] #[Title('Staff CA Leaderboards')] class extends Com
                             </flux:table.cell>
                             <flux:table.cell>
                                 <div class="flex items-center gap-3">
-                                    <flux:avatar size="sm" :name="$leader->student->user->name" />
+                                    <flux:avatar size="sm" :name="$coinStudentName" />
                                     <span class="font-medium">
-                                        {{ $leader->student->user->name }}
+                                        {{ $coinStudentName }}
                                     </span>
                                 </div>
                             </flux:table.cell>
@@ -233,7 +281,16 @@ new #[Layout('layouts.app')] #[Title('Staff CA Leaderboards')] class extends Com
                 </flux:table.rows>
             </flux:table>
         @else
-            <div class="mb-6 grid grid-cols-1 md:grid-cols-5 gap-4">
+            <div class="mb-6 grid grid-cols-1 md:grid-cols-{{ $canSwitchInstitution ? '6' : '5' }} gap-4">
+                @if ($canSwitchInstitution)
+                    <flux:select wire:model.live="institution_id" label="{{ __('Institution') }}">
+                        <option value="">{{ __('All Institutions') }}</option>
+                        @foreach ($institutions as $institution)
+                            <option value="{{ $institution->id }}">{{ $institution->acronym ?: $institution->name }}</option>
+                        @endforeach
+                    </flux:select>
+                @endif
+
                 <flux:select wire:model.live="session_id" label="{{ __('Session') }}">
                     <option value="">{{ __('All Time') }}</option>
                     @foreach($sessions as $session)
@@ -279,6 +336,9 @@ new #[Layout('layouts.app')] #[Title('Staff CA Leaderboards')] class extends Com
 
                 <flux:table.rows>
                     @forelse ($academicLeaders as $index => $leader)
+                        @php
+                            $academicStudentName = $leader->student?->user?->name ?? $leader->student?->full_name ?? __('Unknown Student');
+                        @endphp
                         <flux:table.row>
                             <flux:table.cell>
                                 <span
@@ -286,9 +346,9 @@ new #[Layout('layouts.app')] #[Title('Staff CA Leaderboards')] class extends Com
                             </flux:table.cell>
                             <flux:table.cell>
                                 <div class="flex items-center gap-3">
-                                    <flux:avatar size="sm" :name="$leader->student->user->name" />
+                                    <flux:avatar size="sm" :name="$academicStudentName" />
                                     <span class="font-medium">
-                                        {{ $leader->student->user->name }}
+                                        {{ $academicStudentName }}
                                     </span>
                                 </div>
                             </flux:table.cell>

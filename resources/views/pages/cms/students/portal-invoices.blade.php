@@ -6,6 +6,7 @@ use App\Models\StudentInvoice;
 use App\Models\WebsiteSetting;
 use App\Services\StudentInvoiceService;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
@@ -34,6 +35,8 @@ new #[Layout('layouts.app')] #[Title('My Invoices')] class extends Component {
 
     public ?int $deletingPaymentId = null;
 
+    public ?int $deletingOrphanInvoiceId = null;
+
     public ?int $selectedInvoiceId = null;
 
     public float $payingAmount = 0;
@@ -59,8 +62,15 @@ new #[Layout('layouts.app')] #[Title('My Invoices')] class extends Component {
         return StudentInvoice::where('student_id', $this->student()?->id)
             ->with(['invoice.items', 'invoice.academicSession', 'payments.receipt'])
             ->when($this->search, function ($query) {
-                $query->whereHas('invoice', function ($q) {
-                    $q->where('title', 'like', '%' . $this->search . '%');
+                $term = trim($this->search);
+                $query->where(function ($outer) use ($term): void {
+                    $outer->whereHas('invoice', function ($q) use ($term): void {
+                        $q->where('title', 'like', '%'.$term.'%');
+                    });
+
+                    if (stripos('orphaned invoice (parent template deleted)', $term) !== false) {
+                        $outer->orWhereDoesntHave('invoice');
+                    }
                 });
             })
             ->when($this->filterStatus, function ($query) {
@@ -73,6 +83,87 @@ new #[Layout('layouts.app')] #[Title('My Invoices')] class extends Component {
             })
             ->latest()
             ->get();
+    }
+
+    private function canActOnInvoice(?StudentInvoice $invoice): bool
+    {
+        $student = $this->student();
+        if (! $invoice || ! $student || (int) $invoice->student_id !== (int) $student->id) {
+            $this->dispatch('notify', [
+                'type' => 'error',
+                'message' => 'Unauthorized invoice access.',
+            ]);
+
+            return false;
+        }
+
+        if ($invoice->isOrphan()) {
+            $this->dispatch('notify', [
+                'type' => 'error',
+                'message' => 'This invoice has no parent template (orphaned). No actions can be taken except deleting it.',
+            ]);
+
+            return false;
+        }
+
+        return true;
+    }
+
+    public function confirmDeleteOrphanInvoice(int $studentInvoiceId): void
+    {
+        Gate::authorize('invoices.view_personal');
+
+        $student = $this->student();
+        $studentInvoice = StudentInvoice::query()
+            ->where('student_id', $student?->id)
+            ->find($studentInvoiceId);
+
+        if (! $studentInvoice) {
+            return;
+        }
+
+        if (! $studentInvoice->isOrphan()) {
+            $this->dispatch('notify', [
+                'type' => 'error',
+                'message' => 'Only orphaned invoices without a parent template can be deleted.',
+            ]);
+
+            return;
+        }
+
+        $this->deletingOrphanInvoiceId = $studentInvoice->id;
+        $this->js('$flux.modal("confirm-orphan-invoice-deletion").show()');
+    }
+
+    public function deleteOrphanInvoice(): void
+    {
+        Gate::authorize('invoices.view_personal');
+
+        $student = $this->student();
+        $studentInvoice = $this->deletingOrphanInvoiceId
+            ? StudentInvoice::query()->where('student_id', $student?->id)->find($this->deletingOrphanInvoiceId)
+            : null;
+
+        if ($studentInvoice) {
+            if (! $studentInvoice->isOrphan()) {
+                $this->dispatch('notify', [
+                    'type' => 'error',
+                    'message' => 'Only orphaned invoices without a parent template can be deleted.',
+                ]);
+            } else {
+                DB::transaction(function () use ($studentInvoice): void {
+                    $studentInvoice->delete();
+                });
+
+                $this->dispatch('notify', [
+                    'type' => 'success',
+                    'message' => 'Orphaned invoice deleted successfully.',
+                ]);
+            }
+        }
+
+        $this->deletingOrphanInvoiceId = null;
+        $this->js('$flux.modal("confirm-orphan-invoice-deletion").close()');
     }
 
     public function sessions()
@@ -92,8 +183,50 @@ new #[Layout('layouts.app')] #[Title('My Invoices')] class extends Component {
         return $service->getAvailableInvoices($student);
     }
 
+    /**
+     * Summary totals across all active (non-orphaned, non-cancelled) invoices of the student.
+     *
+     * @return array{total_invoiced: float, total_paid: float, total_due: float, count: int, available_count: int, available_total: float}
+     */
+    public function invoiceSummary(): array
+    {
+        $student = $this->student();
+        if (! $student) {
+            return [
+                'total_invoiced' => 0.0,
+                'total_paid' => 0.0,
+                'total_due' => 0.0,
+                'count' => 0,
+                'available_count' => 0,
+                'available_total' => 0.0,
+            ];
+        }
+
+        $stats = StudentInvoice::query()
+            ->where('student_id', $student->id)
+            ->has('invoice')
+            ->where('status', '!=', 'cancelled')
+            ->selectRaw('COUNT(*) as invoice_count, COALESCE(SUM(total_amount), 0) as total_invoiced, COALESCE(SUM(amount_paid), 0) as total_paid, COALESCE(SUM(balance), 0) as total_due')
+            ->first();
+
+        $available = $this->availableInvoices();
+
+        return [
+            'total_invoiced' => (float) ($stats->total_invoiced ?? 0),
+            'total_paid' => (float) ($stats->total_paid ?? 0),
+            'total_due' => (float) ($stats->total_due ?? 0),
+            'count' => (int) ($stats->invoice_count ?? 0),
+            'available_count' => $available->count(),
+            'available_total' => (float) $available->sum('total_amount'),
+        ];
+    }
+
     public function selectInvoice(StudentInvoice $invoice)
     {
+        if (! $this->canActOnInvoice($invoice)) {
+            return;
+        }
+
         if (! $this->allowsManualPayment()) {
             $this->dispatch('notify', [
                 'type' => 'error',
@@ -124,6 +257,10 @@ new #[Layout('layouts.app')] #[Title('My Invoices')] class extends Component {
 
     public function editPayment(Payment $payment)
     {
+        if (! $this->canActOnInvoice($payment->studentInvoice)) {
+            return;
+        }
+
         if (! $this->allowsManualPayment() && $payment->payment_type === 'manual') {
             $this->dispatch('notify', [
                 'type' => 'error',
@@ -246,14 +383,19 @@ new #[Layout('layouts.app')] #[Title('My Invoices')] class extends Component {
 
     public function confirmDeletePayment($id)
     {
+        $payment = Payment::with('studentInvoice.invoice')->find($id);
+        if (! $this->canActOnInvoice($payment?->studentInvoice)) {
+            return;
+        }
+
         $this->deletingPaymentId = $id;
         $this->js('$flux.modal("confirm-payment-deletion").show()');
     }
 
     public function deletePayment()
     {
-        $payment = Payment::find($this->deletingPaymentId);
-        if ($payment && $payment->status === 'pending') {
+        $payment = Payment::with('studentInvoice.invoice')->find($this->deletingPaymentId);
+        if ($payment && $this->canActOnInvoice($payment->studentInvoice) && $payment->status === 'pending') {
             $payment->delete();
             $this->dispatch('notify', [
                 'type' => 'success',
@@ -266,6 +408,10 @@ new #[Layout('layouts.app')] #[Title('My Invoices')] class extends Component {
 
     public function selectInvoicePaymentAmount(StudentInvoice $invoice)
     {
+        if (! $this->canActOnInvoice($invoice)) {
+            return;
+        }
+
         $pendingPayment = $invoice->payments()->where('status', 'pending')->where('payment_type', 'manual')->first();
         if ($pendingPayment) {
             $this->dispatch('notify', [
@@ -285,8 +431,15 @@ new #[Layout('layouts.app')] #[Title('My Invoices')] class extends Component {
     {
         $invoice = StudentInvoice::find($this->selectedInvoiceId);
 
-        if (!$invoice)
+        if (! $invoice) {
             return;
+        }
+
+        if (! $this->canActOnInvoice($invoice)) {
+            $this->js('$flux.modal("online-payment-amount").close()');
+
+            return;
+        }
 
         if ($invoice->payments()->where('status', 'pending')->where('payment_type', 'manual')->exists()) {
             $this->dispatch('notify', [
@@ -378,6 +531,10 @@ new #[Layout('layouts.app')] #[Title('My Invoices')] class extends Component {
 
     public function viewReceipt(StudentInvoice $invoice)
     {
+        if (! $this->canActOnInvoice($invoice)) {
+            return;
+        }
+
         // For simplicity, we show the latest success receipt for this invoice
         $payment = $invoice->payments()->where('status', 'success')->latest()->first();
         if ($payment && $payment->receipt) {
@@ -409,6 +566,36 @@ new #[Layout('layouts.app')] #[Title('My Invoices')] class extends Component {
             </div>
         </div>
     @else
+        @php $summary = $this->invoiceSummary(); @endphp
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <flux:card class="space-y-1">
+                <flux:text size="xs" class="text-zinc-500 uppercase font-semibold tracking-wider">{{ __('Total Invoiced') }}</flux:text>
+                <flux:heading size="xl">₦{{ number_format($summary['total_invoiced'], 2) }}</flux:heading>
+                <flux:text size="xs" class="text-zinc-500">
+                    {{ number_format($summary['count']) }} {{ Str::plural('invoice', $summary['count']) }}
+                    @if($summary['available_count'] > 0)
+                        &bull; {{ $summary['available_count'] }} {{ __('ungenerated') }} (₦{{ number_format($summary['available_total'], 2) }})
+                    @endif
+                </flux:text>
+            </flux:card>
+
+            <flux:card class="space-y-1 border-l-4 border-green-500">
+                <flux:text size="xs" class="text-zinc-500 uppercase font-semibold tracking-wider">{{ __('Total Amount Paid') }}</flux:text>
+                <flux:heading size="xl" class="text-green-600 dark:text-green-400">₦{{ number_format($summary['total_paid'], 2) }}</flux:heading>
+                <flux:text size="xs" class="text-zinc-500">{{ __('Verified payments across your invoices') }}</flux:text>
+            </flux:card>
+
+            <flux:card class="space-y-1 border-l-4 {{ $summary['total_due'] > 0 ? 'border-red-500' : 'border-emerald-500' }}">
+                <flux:text size="xs" class="text-zinc-500 uppercase font-semibold tracking-wider">{{ __('Total Amount Due') }}</flux:text>
+                <flux:heading size="xl" class="{{ $summary['total_due'] > 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400' }}">
+                    ₦{{ number_format($summary['total_due'], 2) }}
+                </flux:heading>
+                <flux:text size="xs" class="text-zinc-500">
+                    {{ $summary['total_due'] > 0 ? __('Remaining balance to be paid') : __('No outstanding balance') }}
+                </flux:text>
+            </flux:card>
+        </div>
+
         <div class="space-y-6">
             <!-- Active Invoices Section -->
             <section class="space-y-4">
@@ -444,26 +631,38 @@ new #[Layout('layouts.app')] #[Title('My Invoices')] class extends Component {
 
                 <div class="grid grid-cols-1 gap-6">
                     @forelse ($this->materializedInvoices() as $studentInvoice)
+                        @php $isOrphan = $studentInvoice->isOrphan(); @endphp
                         <flux:card
-                            class="!p-0 overflow-hidden border-zinc-200 dark:border-zinc-800 shadow-sm transition-all hover:shadow-md">
-                            <!-- Invoice Header Summary -->
+                            class="!p-0 overflow-hidden shadow-sm transition-all hover:shadow-md {{ $isOrphan ? 'border-red-200 dark:border-red-900/70 bg-red-50/20 dark:bg-red-950/10' : 'border-zinc-200 dark:border-zinc-800' }}">
                             <!-- Invoice Header Summary -->
                             <div class="p-5 md:p-6 space-y-6">
                                 <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                                     <div class="space-y-1">
-                                        <flux:text weight="semibold"
-                                            class="text-lg md:text-xl text-zinc-900 dark:text-white leading-tight">
-                                            {{ $studentInvoice->invoice->title }}
-                                        </flux:text>
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            <span class="font-semibold text-lg md:text-xl text-zinc-900 dark:text-white leading-tight">
+                                                {{ $studentInvoice->invoice?->title ?? __('Orphaned Invoice (Parent Template Deleted)') }}
+                                            </span>
+                                            @if($isOrphan)
+                                                <flux:badge color="red" size="sm">{{ __('Orphaned') }}</flux:badge>
+                                            @elseif($studentInvoice->invoice)
+                                                <span class="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium leading-tight bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800/60 whitespace-nowrap">{{ $studentInvoice->invoice->categoryLabel() }}</span>
+                                            @endif
+                                        </div>
                                         <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-zinc-500">
                                             <flux:text size="xs" class="flex items-center gap-1.5 whitespace-nowrap">
                                                 <flux:icon.identification class="size-3.5" />
                                                 #INV-{{ $studentInvoice->id }}
                                             </flux:text>
-                                            <flux:text size="xs" class="flex items-center gap-1.5 whitespace-nowrap">
-                                                <flux:icon.calendar class="size-3.5" />
-                                                Due: {{ $studentInvoice->invoice?->due_date?->format('M d, Y') ?? 'N/A' }}
-                                            </flux:text>
+                                            @if($isOrphan)
+                                                <flux:text size="xs" class="text-red-600 dark:text-red-400">
+                                                    {{ __('Parent invoice no longer exists — no action allowed except deleting.') }}
+                                                </flux:text>
+                                            @else
+                                                <flux:text size="xs" class="flex items-center gap-1.5 whitespace-nowrap">
+                                                    <flux:icon.calendar class="size-3.5" />
+                                                    Due: {{ $studentInvoice->invoice?->due_date?->format('M d, Y') ?? 'N/A' }}
+                                                </flux:text>
+                                            @endif
                                         </div>
                                     </div>
 
@@ -497,7 +696,12 @@ new #[Layout('layouts.app')] #[Title('My Invoices')] class extends Component {
                                     </div>
 
                                     <div class="flex flex-wrap items-center gap-2 sm:justify-end">
-                                        @if($studentInvoice->status !== 'paid' && $studentInvoice->status !== 'cancelled')
+                                        @if($isOrphan)
+                                            <flux:button variant="danger" size="sm" icon="trash"
+                                                wire:click="confirmDeleteOrphanInvoice({{ $studentInvoice->id }})">
+                                                {{ __('Delete Orphan Invoice') }}
+                                            </flux:button>
+                                        @elseif($studentInvoice->status !== 'paid' && $studentInvoice->status !== 'cancelled')
                                             <flux:button variant="subtle" size="sm" icon="printer"
                                                 href="{{ route('cms.invoices.print', $studentInvoice->id) }}" target="_blank">
                                                 {{ __('Print') }}
@@ -602,21 +806,23 @@ new #[Layout('layouts.app')] #[Title('My Invoices')] class extends Component {
                                                         </div>
                                                     </div>
 
-                                                    <div
-                                                        class="flex items-center gap-2 pt-3 lg:pt-0 border-t lg:border-t-0 border-zinc-100 dark:border-zinc-800 lg:opacity-0 group-hover:opacity-100 transition-opacity">
-                                                        @if($payment->status === 'pending')
-                                                            @if($this->allowsManualPayment() || $payment->payment_type !== 'manual')
-                                                                <flux:button variant="ghost" size="xs" icon="pencil"
-                                                                    wire:click="editPayment({{ $payment->id }})">Edit</flux:button>
+                                                    @if(! $isOrphan)
+                                                        <div
+                                                            class="flex items-center gap-2 pt-3 lg:pt-0 border-t lg:border-t-0 border-zinc-100 dark:border-zinc-800 lg:opacity-0 group-hover:opacity-100 transition-opacity">
+                                                            @if($payment->status === 'pending')
+                                                                @if($this->allowsManualPayment() || $payment->payment_type !== 'manual')
+                                                                    <flux:button variant="ghost" size="xs" icon="pencil"
+                                                                        wire:click="editPayment({{ $payment->id }})">Edit</flux:button>
+                                                                @endif
+                                                                <flux:button variant="ghost" size="xs" icon="trash" color="red"
+                                                                    wire:click="confirmDeletePayment({{ $payment->id }})">Delete</flux:button>
+                                                            @elseif($payment->status === 'success' && $payment->receipt)
+                                                                <flux:button variant="subtle" size="xs" icon="printer"
+                                                                    href="{{ route('cms.invoices.receipt.print', $payment->receipt->receipt_number) }}"
+                                                                    target="_blank">Receipt</flux:button>
                                                             @endif
-                                                            <flux:button variant="ghost" size="xs" icon="trash" color="red"
-                                                                wire:click="confirmDeletePayment({{ $payment->id }})">Delete</flux:button>
-                                                        @elseif($payment->status === 'success' && $payment->receipt)
-                                                            <flux:button variant="subtle" size="xs" icon="printer"
-                                                                href="{{ route('cms.invoices.receipt.print', $payment->receipt->receipt_number) }}"
-                                                                target="_blank">Receipt</flux:button>
-                                                        @endif
-                                                    </div>
+                                                        </div>
+                                                    @endif
                                                 </div>
                                             </div>
                                         @endforeach
@@ -643,7 +849,10 @@ new #[Layout('layouts.app')] #[Title('My Invoices')] class extends Component {
                         @foreach ($available as $invoice)
                             <flux:card class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-dashed">
                                 <div class="space-y-0.5">
-                                    <flux:text weight="medium">{{ $invoice->title }}</flux:text>
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                        <span class="font-medium text-sm text-zinc-900 dark:text-white">{{ $invoice->title }}</span>
+                                        <span class="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium leading-tight bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800/60 whitespace-nowrap">{{ $invoice->categoryLabel() }}</span>
+                                    </div>
                                     <flux:text size="sm" class="text-zinc-500">{{ $invoice->academicSession?->name }}</flux:text>
                                 </div>
 
@@ -760,7 +969,7 @@ new #[Layout('layouts.app')] #[Title('My Invoices')] class extends Component {
                             <flux:text>Amount</flux:text>
                         </div>
                         <div class="flex items-center justify-between">
-                            <flux:text weight="medium">{{ $viewingReceipt->payment->studentInvoice->invoice->title }}
+                            <flux:text weight="medium">{{ $viewingReceipt->payment->studentInvoice->invoice?->title ?? __('Deleted Parent Invoice') }}
                             </flux:text>
                             <flux:text weight="semibold">₦{{ number_format($viewingReceipt->amount, 2) }}</flux:text>
                         </div>
@@ -817,6 +1026,23 @@ new #[Layout('layouts.app')] #[Title('My Invoices')] class extends Component {
                 </div>
             </form>
         </flux:modal>
+        <!-- Orphan Invoice Deletion Confirmation Modal -->
+        <flux:modal name="confirm-orphan-invoice-deletion" class="w-full max-w-md">
+            <form wire:submit="deleteOrphanInvoice" class="space-y-6">
+                <div>
+                    <flux:heading size="lg">Delete Orphaned Invoice?</flux:heading>
+                    <flux:subheading>This student invoice no longer has a parent invoice template. Deleting it will permanently remove this record and any associated payment entries.</flux:subheading>
+                </div>
+
+                <div class="flex items-center justify-end gap-3">
+                    <flux:modal.close>
+                        <flux:button variant="ghost">Cancel</flux:button>
+                    </flux:modal.close>
+                    <flux:button type="submit" variant="danger">Delete Orphan Invoice</flux:button>
+                </div>
+            </form>
+        </flux:modal>
+
         <flux:modal name="online-payment-amount" class="w-full max-w-md">
             <div class="space-y-6">
                 <div>

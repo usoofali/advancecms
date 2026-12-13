@@ -3,6 +3,7 @@
 use App\Models\AcademicSession;
 use App\Models\Invoice;
 use App\Models\StudentInvoice;
+use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -34,8 +35,10 @@ new #[Layout('layouts.app')] #[Title('Invoices')] class extends Component
             ->when(!$user->hasRole('Super Admin'), fn ($q) => $q->where('institution_id', $user->institution_id))
             ->when($this->departmentFilter, fn ($q) => $q->where('department_id', $this->departmentFilter))
             ->when(!$this->departmentFilter && !empty($this->scopedDepartmentIds), fn ($q) => $q->whereIn('department_id', $this->scopedDepartmentIds))
-            ->with(['academicSession', 'items', 'institution', 'department'])
-            ->withCount('items')
+            ->with(['academicSession', 'items', 'institution', 'department', 'program'])
+            ->withCount(['items', 'studentInvoices'])
+            ->withSum('studentInvoices', 'amount_paid')
+            ->withSum('studentInvoices', 'balance')
             ->latest()
             ->paginate(10);
     }
@@ -46,6 +49,7 @@ new #[Layout('layouts.app')] #[Title('Invoices')] class extends Component
         $isSuperAdmin = $user->hasRole('Super Admin');
 
         $query = StudentInvoice::query()
+            ->has('invoice')
             ->when($isSuperAdmin && $this->institutionFilter, fn ($q) => $q->where('institution_id', $this->institutionFilter))
             ->when(! $isSuperAdmin, fn ($q) => $q->where('institution_id', $user->institution_id))
             ->when($this->departmentFilter, fn ($q) => $q->whereHas('invoice', fn ($iq) => $iq->where('department_id', $this->departmentFilter)))
@@ -61,28 +65,44 @@ new #[Layout('layouts.app')] #[Title('Invoices')] class extends Component
         ];
     }
 
-    public function confirmDelete($id)
+    public function confirmDelete($id): void
     {
-        $this->deletingId = $id;
+        Gate::authorize('invoices.delete');
+
+        $user = auth()->user();
+        $invoice = Invoice::query()
+            ->when(! $user->hasRole('Super Admin'), fn ($q) => $q->where('institution_id', $user->institution_id))
+            ->find($id);
+
+        if (! $invoice) {
+            return;
+        }
+
+        $this->deletingId = $invoice->id;
         $this->js('$flux.modal("delete-invoice").show()');
     }
 
-    public function delete()
+    public function delete(): void
     {
         Gate::authorize('invoices.delete');
 
         if ($this->deletingId) {
-            $invoice = Invoice::find($this->deletingId);
+            $user = auth()->user();
+            $invoice = Invoice::query()
+                ->when(! $user->hasRole('Super Admin'), fn ($q) => $q->where('institution_id', $user->institution_id))
+                ->find($this->deletingId);
+
             if ($invoice) {
-                // Check if student invoices exist
                 if ($invoice->studentInvoices()->exists()) {
                     $this->dispatch('notify', [
                         'type' => 'error',
                         'message' => 'Cannot delete template that has already been issued to students. Please delete all student invoices first.',
                     ]);
                 } else {
-                    $invoice->items()->delete();
-                    $invoice->delete();
+                    DB::transaction(function () use ($invoice): void {
+                        $invoice->delete();
+                    });
+
                     $this->dispatch('notify', [
                         'type' => 'success',
                         'message' => 'Invoice template deleted successfully.',
@@ -251,8 +271,8 @@ new #[Layout('layouts.app')] #[Title('Invoices')] class extends Component
                         <flux:table.column>Institution</flux:table.column>
                     @endif
                     <flux:table.column class="text-center">Items</flux:table.column>
-                    <flux:table.column class="text-center">Amount</flux:table.column>
-                    <flux:table.column>Target</flux:table.column>
+                    <flux:table.column>Amount / Summary</flux:table.column>
+                    <flux:table.column>Target / Issued</flux:table.column>
                     <flux:table.column>Status</flux:table.column>
                     <flux:table.column class="text-right"></flux:table.column>
                 </flux:table.columns>
@@ -260,8 +280,10 @@ new #[Layout('layouts.app')] #[Title('Invoices')] class extends Component
                     @forelse ($paginatedInvoices as $invoice)
                         <flux:table.row :key="$invoice->id">
                             <flux:table.cell>
-                                <flux:text weight="medium" class="text-zinc-900 dark:text-white">{{ $invoice->title }}
-                                </flux:text>
+                                <div class="inline-flex flex-wrap items-center gap-1.5">
+                                    <span class="font-medium text-sm text-zinc-900 dark:text-white">{{ $invoice->title }}</span>
+                                    <span class="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium leading-tight bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800/60 whitespace-nowrap">{{ $invoice->categoryLabel() }}</span>
+                                </div>
                                 <flux:text size="sm" class="text-zinc-500">{{ $invoice->academicSession?->name }}</flux:text>
                                 @if($invoice->account_number)
                                     <div class="mt-1 flex items-center gap-2">
@@ -280,8 +302,22 @@ new #[Layout('layouts.app')] #[Title('Invoices')] class extends Component
                             <flux:table.cell class="text-center">
                                 <flux:badge size="sm" inset="top bottom">{{ $invoice->items_count }} items</flux:badge>
                             </flux:table.cell>
-                            <flux:table.cell class="text-center">
-                                <flux:text weight="semibold">₦{{ number_format($invoice->total_amount, 2) }}</flux:text>
+                            @php
+                                $templateAmount = (float) $invoice->items->sum('amount');
+                                $issuedCount = (int) $invoice->student_invoices_count;
+                                $paidTotal = (float) ($invoice->student_invoices_sum_amount_paid ?? 0);
+                                $dueTotal = (float) ($invoice->student_invoices_sum_balance ?? 0);
+                            @endphp
+                            <flux:table.cell>
+                                <flux:text weight="semibold" class="text-zinc-900 dark:text-white">
+                                    ₦{{ number_format($templateAmount, 2) }}
+                                </flux:text>
+                                <div class="mt-0.5 text-xs text-green-600 dark:text-green-400">
+                                    {{ __('Paid:') }} ₦{{ number_format($paidTotal, 2) }}
+                                </div>
+                                <div class="text-xs {{ $dueTotal > 0 ? 'text-red-600 dark:text-red-400' : 'text-zinc-500' }}">
+                                    {{ __('Due:') }} ₦{{ number_format($dueTotal, 2) }}
+                                </div>
                             </flux:table.cell>
                             <flux:table.cell>
                                 <flux:text size="sm">
@@ -295,6 +331,17 @@ new #[Layout('layouts.app')] #[Title('Invoices')] class extends Component
                                         Global
                                     @endif
                                 </flux:text>
+                                <div class="mt-1">
+                                    @can('invoices.manage_students')
+                                        <a href="{{ route('cms.invoices.students', $invoice->id) }}" wire:navigate class="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline">
+                                            {{ number_format($issuedCount) }} {{ Str::plural('student invoice', $issuedCount) }}
+                                        </a>
+                                    @else
+                                        <span class="text-xs text-zinc-500">
+                                            {{ number_format($issuedCount) }} {{ Str::plural('student invoice', $issuedCount) }}
+                                        </span>
+                                    @endcan
+                                </div>
                             </flux:table.cell>
                             <flux:table.cell>
                                 <flux:badge

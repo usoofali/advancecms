@@ -37,6 +37,10 @@ class Payment extends Model
                 $payment->reference = $ref;
             }
         });
+
+        static::deleting(function (Payment $payment): void {
+            $payment->receipt()->delete();
+        });
     }
 
     public function institution(): BelongsTo

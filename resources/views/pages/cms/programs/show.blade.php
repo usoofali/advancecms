@@ -207,11 +207,11 @@ new #[Layout('layouts.app')] #[Title('Program Summary')] class extends Component
     }
 }; ?>
 
-<div class="flex h-full w-full flex-1 flex-col gap-6">
+<div class="flex h-full w-full min-w-0 max-w-full flex-1 flex-col gap-6 overflow-x-hidden">
     {{-- Header --}}
-    <div class="flex flex-col md:flex-row md:items-start justify-between gap-4 p-6 bg-white dark:bg-zinc-800 rounded-2xl border border-zinc-200 dark:border-zinc-700 shadow-xs">
-        <div class="space-y-2 min-w-0">
-            <div class="flex flex-wrap items-center gap-2">
+    <div class="flex flex-col md:flex-row md:items-start justify-between gap-4 p-4 sm:p-6 bg-white dark:bg-zinc-800 rounded-2xl border border-zinc-200 dark:border-zinc-700 shadow-xs min-w-0">
+        <div class="space-y-2 min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-2 min-w-0">
                 @if ($program->acronym)
                     <span class="font-mono text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-200 bg-zinc-100 dark:bg-zinc-900 px-2.5 py-1 rounded-md border border-zinc-200 dark:border-zinc-700">
                         {{ $program->acronym }}
@@ -228,28 +228,28 @@ new #[Layout('layouts.app')] #[Title('Program Summary')] class extends Component
                 </flux:badge>
             </div>
 
-            <flux:heading size="xl" class="font-bold">{{ $program->name }}</flux:heading>
+            <flux:heading size="xl" class="font-bold break-words">{{ $program->name }}</flux:heading>
 
-            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-zinc-500 dark:text-zinc-400">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-zinc-500 dark:text-zinc-400 break-words">
                 @if ($program->department)
                     @can('departments.view')
-                        <a href="{{ route('cms.departments.show', $program->department) }}" class="font-medium text-zinc-700 dark:text-zinc-300 hover:text-blue-600 dark:hover:text-blue-400" wire:navigate>
+                        <a href="{{ route('cms.departments.show', $program->department) }}" class="font-medium text-zinc-700 dark:text-zinc-300 hover:text-blue-600 dark:hover:text-blue-400 break-words" wire:navigate>
                             {{ $program->department->name }}
                         </a>
                     @else
-                        <span class="font-medium text-zinc-700 dark:text-zinc-300">{{ $program->department->name }}</span>
+                        <span class="font-medium text-zinc-700 dark:text-zinc-300 break-words">{{ $program->department->name }}</span>
                     @endcan
                 @endif
                 @if ($program->institution)
-                    <span>&bull; {{ $program->institution->name }}</span>
+                    <span class="break-words">&bull; {{ $program->institution->name }}</span>
                 @endif
                 @if ($program->department?->hod)
-                    <span>&bull; {{ __('HOD:') }} {{ $program->department->hod->first_name }} {{ $program->department->hod->last_name }}</span>
+                    <span class="break-words">&bull; {{ __('HOD:') }} {{ $program->department->hod->first_name }} {{ $program->department->hod->last_name }}</span>
                 @endif
             </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2 shrink-0">
+        <div class="flex flex-wrap items-center gap-2 w-full md:w-auto md:shrink-0">
             <flux:button icon="arrow-left" variant="ghost" :href="route('cms.programs.index')" wire:navigate>
                 {{ __('Back to Programs') }}
             </flux:button>
@@ -266,7 +266,7 @@ new #[Layout('layouts.app')] #[Title('Program Summary')] class extends Component
 
     {{-- Summary Metrics --}}
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <flux:card class="space-y-1">
+        <flux:card class="space-y-1 min-w-0">
             <div class="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                 <span>{{ __('Students') }}</span>
                 <flux:icon.user-group class="size-4 text-emerald-500" />
@@ -277,7 +277,7 @@ new #[Layout('layouts.app')] #[Title('Program Summary')] class extends Component
             </div>
         </flux:card>
 
-        <flux:card class="space-y-1">
+        <flux:card class="space-y-1 min-w-0">
             <div class="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                 <span>{{ __('Curriculum Courses') }}</span>
                 <flux:icon.book-open class="size-4 text-sky-500" />
@@ -288,7 +288,7 @@ new #[Layout('layouts.app')] #[Title('Program Summary')] class extends Component
             </div>
         </flux:card>
 
-        <flux:card class="space-y-1">
+        <flux:card class="space-y-1 min-w-0">
             <div class="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                 <span>{{ __('Course Registrations') }}</span>
                 <flux:icon.clipboard-document-check class="size-4 text-indigo-500" />
@@ -299,7 +299,7 @@ new #[Layout('layouts.app')] #[Title('Program Summary')] class extends Component
             </div>
         </flux:card>
 
-        <flux:card class="space-y-1">
+        <flux:card class="space-y-1 min-w-0">
             <div class="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                 <span>{{ __('Applicants') }}</span>
                 <flux:icon.document-text class="size-4 text-amber-500" />
@@ -313,25 +313,25 @@ new #[Layout('layouts.app')] #[Title('Program Summary')] class extends Component
 
     {{-- Program Details & Student Distribution --}}
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <flux:card class="space-y-5">
+        <flux:card class="space-y-5 min-w-0 overflow-hidden">
             <div class="border-b border-zinc-100 dark:border-zinc-700/60 pb-3">
                 <flux:heading size="lg">{{ __('Program Details & Status Breakdown') }}</flux:heading>
             </div>
 
-            <dl class="grid grid-cols-2 gap-4 text-sm">
-                <div>
+            <dl class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                <div class="min-w-0">
                     <dt class="text-xs text-zinc-500 dark:text-zinc-400">{{ __('Award Type') }}</dt>
-                    <dd class="font-medium text-zinc-900 dark:text-white mt-0.5">{{ ucfirst($program->award_type) }}</dd>
+                    <dd class="font-medium text-zinc-900 dark:text-white mt-0.5 break-words">{{ ucfirst($program->award_type) }}</dd>
                 </div>
-                <div>
+                <div class="min-w-0">
                     <dt class="text-xs text-zinc-500 dark:text-zinc-400">{{ __('Duration') }}</dt>
                     <dd class="font-medium text-zinc-900 dark:text-white mt-0.5">{{ $program->duration_years }} {{ Str::plural('Year', $program->duration_years) }}</dd>
                 </div>
-                <div>
+                <div class="min-w-0">
                     <dt class="text-xs text-zinc-500 dark:text-zinc-400">{{ __('Grading System') }}</dt>
-                    <dd class="font-medium text-zinc-900 dark:text-white mt-0.5">{{ $program->department?->gradingSystem?->name ?? __('Default System') }}</dd>
+                    <dd class="font-medium text-zinc-900 dark:text-white mt-0.5 break-words">{{ $program->department?->gradingSystem?->name ?? __('Default System') }}</dd>
                 </div>
-                <div>
+                <div class="min-w-0">
                     <dt class="text-xs text-zinc-500 dark:text-zinc-400">{{ __('Max Session Units') }}</dt>
                     <dd class="font-medium text-zinc-900 dark:text-white mt-0.5">{{ $program->department?->max_session_units ?? 24 }}</dd>
                 </div>
@@ -345,7 +345,7 @@ new #[Layout('layouts.app')] #[Title('Program Summary')] class extends Component
                     @foreach (['active' => 'green', 'graduated' => 'indigo', 'suspended' => 'amber', 'withdrawn' => 'red', 'deceased' => 'zinc'] as $statusKey => $color)
                         @php $count = (int) ($statusCounts[$statusKey] ?? 0); @endphp
                         @if ($count > 0 || $statusKey === 'active')
-                            <div class="rounded-lg border border-zinc-200 dark:border-zinc-700 px-3 py-2 flex items-center justify-between">
+                            <div class="rounded-lg border border-zinc-200 dark:border-zinc-700 px-3 py-2 flex items-center justify-between gap-2 min-w-0">
                                 <flux:badge :color="$color" size="sm">{{ ucfirst($statusKey) }}</flux:badge>
                                 <span class="font-bold text-sm text-zinc-900 dark:text-white">{{ number_format($count) }}</span>
                             </div>
@@ -355,8 +355,8 @@ new #[Layout('layouts.app')] #[Title('Program Summary')] class extends Component
             </div>
         </flux:card>
 
-        <flux:card class="space-y-5">
-            <div class="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-700/60 pb-3">
+        <flux:card class="space-y-5 min-w-0 overflow-hidden">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 dark:border-zinc-700/60 pb-3">
                 <flux:heading size="lg">{{ __('Level & Cohort Summary') }}</flux:heading>
                 @if ($activeSession)
                     <flux:badge color="sky" size="sm">{{ $activeSession->name }}</flux:badge>
@@ -406,22 +406,22 @@ new #[Layout('layouts.app')] #[Title('Program Summary')] class extends Component
     </div>
 
     {{-- Program Curriculum Courses --}}
-    <flux:card class="space-y-4">
+    <flux:card class="space-y-4 min-w-0 overflow-hidden">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-100 dark:border-zinc-700/60 pb-3">
-            <div class="flex items-center gap-2.5">
-                <flux:icon.book-open class="size-5 text-zinc-400" />
+            <div class="flex flex-wrap items-center gap-2.5 min-w-0">
+                <flux:icon.book-open class="size-5 text-zinc-400 shrink-0" />
                 <flux:heading size="lg">{{ __('Program Courses') }}</flux:heading>
                 <flux:badge color="zinc" size="sm">{{ $totalCourses }}</flux:badge>
             </div>
-            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                <flux:input wire:model.live.debounce.300ms="courseSearch" icon="magnifying-glass" :placeholder="__('Search courses...')" class="sm:w-52" clearable />
-                <flux:select wire:model.live="courseLevel" class="sm:w-32">
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+                <flux:input wire:model.live.debounce.300ms="courseSearch" icon="magnifying-glass" :placeholder="__('Search courses...')" class="w-full sm:w-52" clearable />
+                <flux:select wire:model.live="courseLevel" class="w-full sm:w-32">
                     <option value="">{{ __('All Levels') }}</option>
                     @foreach ($availableLevels as $lvl)
                         <option value="{{ $lvl }}">{{ $lvl }}L</option>
                     @endforeach
                 </flux:select>
-                <flux:select wire:model.live="courseSemester" class="sm:w-36">
+                <flux:select wire:model.live="courseSemester" class="w-full sm:w-36">
                     <option value="">{{ __('All Semesters') }}</option>
                     <option value="1">{{ __('1st Semester') }}</option>
                     <option value="2">{{ __('2nd Semester') }}</option>
@@ -429,7 +429,7 @@ new #[Layout('layouts.app')] #[Title('Program Summary')] class extends Component
             </div>
         </div>
 
-        <div class="relative overflow-x-auto">
+        <div class="relative w-full overflow-x-auto">
             <flux:table :paginate="$courses">
                 <flux:table.columns>
                     <flux:table.column>{{ __('Code') }}</flux:table.column>
@@ -480,16 +480,16 @@ new #[Layout('layouts.app')] #[Title('Program Summary')] class extends Component
     </flux:card>
 
     {{-- Enrolled Students --}}
-    <flux:card class="space-y-4">
+    <flux:card class="space-y-4 min-w-0 overflow-hidden">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-100 dark:border-zinc-700/60 pb-3">
-            <div class="flex items-center gap-2.5">
-                <flux:icon.user-group class="size-5 text-zinc-400" />
+            <div class="flex flex-wrap items-center gap-2.5 min-w-0">
+                <flux:icon.user-group class="size-5 text-zinc-400 shrink-0" />
                 <flux:heading size="lg">{{ __('Enrolled Students') }}</flux:heading>
                 <flux:badge color="zinc" size="sm">{{ number_format($totalStudents) }}</flux:badge>
             </div>
-            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                <flux:input wire:model.live.debounce.300ms="studentSearch" icon="magnifying-glass" :placeholder="__('Search name or matric no...')" class="sm:w-60" clearable />
-                <flux:select wire:model.live="studentStatus" class="sm:w-36">
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+                <flux:input wire:model.live.debounce.300ms="studentSearch" icon="magnifying-glass" :placeholder="__('Search name or matric no...')" class="w-full sm:w-60" clearable />
+                <flux:select wire:model.live="studentStatus" class="w-full sm:w-36">
                     <option value="">{{ __('All Statuses') }}</option>
                     <option value="active">{{ __('Active') }}</option>
                     <option value="graduated">{{ __('Graduated') }}</option>
@@ -500,7 +500,7 @@ new #[Layout('layouts.app')] #[Title('Program Summary')] class extends Component
             </div>
         </div>
 
-        <div class="relative overflow-x-auto">
+        <div class="relative w-full overflow-x-auto">
             <flux:table :paginate="$students">
                 <flux:table.columns>
                     <flux:table.column>{{ __('Matric No.') }}</flux:table.column>

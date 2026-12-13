@@ -5,9 +5,27 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 
 class StudentInvoice extends Model
 {
+    protected static function booted(): void
+    {
+        static::deleting(function (StudentInvoice $studentInvoice): void {
+            DB::transaction(function () use ($studentInvoice): void {
+                IdCardRequest::query()
+                    ->where('student_invoice_id', $studentInvoice->id)
+                    ->update(['student_invoice_id' => null]);
+
+                $paymentIds = $studentInvoice->payments()->pluck('id');
+                if ($paymentIds->isNotEmpty()) {
+                    Receipt::query()->whereIn('payment_id', $paymentIds)->delete();
+                    Payment::query()->whereIn('id', $paymentIds)->delete();
+                }
+            });
+        });
+    }
+
     protected $fillable = [
         'institution_id',
         'student_id',
@@ -18,6 +36,15 @@ class StudentInvoice extends Model
         'balance',
         'status',
     ];
+
+    public function isOrphan(): bool
+    {
+        if ($this->relationLoaded('invoice')) {
+            return $this->getRelation('invoice') === null;
+        }
+
+        return ! $this->invoice()->exists();
+    }
 
     public function institution(): BelongsTo
     {

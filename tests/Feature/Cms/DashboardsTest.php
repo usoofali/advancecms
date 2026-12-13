@@ -129,6 +129,7 @@ it('renders lecturer dashboard with teaching metrics and personal timetable', fu
         ->assertSee('Assigned Courses')
         ->assertSee('Classes Today')
         ->assertSee('Personal Timetable')
+        ->assertDontSee('My Profile')
         ->assertDontSee('Payroll Management');
 });
 

@@ -12,6 +12,10 @@ new #[Layout('layouts.guest')] #[Title('Print Official Invoice')] class extends 
     public function mount(StudentInvoice $studentInvoice)
     {
         $this->studentInvoice = $studentInvoice->load(['student', 'applicant', 'invoice.items', 'institution']);
+
+        if (! $this->studentInvoice->invoice) {
+            abort(404, 'Parent invoice template no longer exists.');
+        }
         
         $institution = $this->studentInvoice->institution;
         if ($institution) {

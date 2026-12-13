@@ -27,11 +27,6 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
-                @if ($staff)
-                    <flux:button href="{{ route('cms.staff.show', $staff) }}" wire:navigate variant="filled" size="sm" icon="user">
-                        {{ __('My Profile') }}
-                    </flux:button>
-                @endif
                 @if ($hasPayrollAddon && $user->can('payroll.view_own_payslip'))
                     <flux:button href="{{ route('cms.payroll.my-payslips') }}" wire:navigate variant="ghost" size="sm" icon="document-text">
                         {{ __('My Payslips') }}

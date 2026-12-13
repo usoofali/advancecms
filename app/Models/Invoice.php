@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class Invoice extends Model
 {
@@ -66,6 +68,26 @@ class Invoice extends Model
         'bank_name',
         'created_by',
     ];
+
+    protected static function booted(): void
+    {
+        static::deleting(function (Invoice $invoice): void {
+            DB::transaction(function () use ($invoice): void {
+                ApplicationForm::query()
+                    ->where('invoice_id', $invoice->id)
+                    ->update(['invoice_id' => null]);
+
+                $invoice->studentInvoices()
+                    ->chunkById(100, function ($studentInvoices): void {
+                        foreach ($studentInvoices as $studentInvoice) {
+                            $studentInvoice->delete();
+                        }
+                    });
+
+                $invoice->items()->delete();
+            });
+        });
+    }
 
     public function institution(): BelongsTo
     {
@@ -129,5 +151,25 @@ class Invoice extends Model
     public function getTotalAmountAttribute(): float|string
     {
         return $this->items()->sum('amount');
+    }
+
+    public function categoryLabel(): string
+    {
+        return match ($this->category) {
+            self::CATEGORY_GENERAL => 'General Fee',
+            self::CATEGORY_ADMISSION => 'Admission Fee',
+            self::CATEGORY_EXAM => 'Examination Fee',
+            self::CATEGORY_RESULT => 'Result Checking Fee',
+            self::CATEGORY_REGISTRATION => 'Registration Fee',
+            self::CATEGORY_INDEXING => 'Indexing Fee',
+            self::CATEGORY_PRACTICAL => 'Practical Fee',
+            self::CATEGORY_PROJECT => 'Project Fee',
+            self::CATEGORY_PLACEMENT => 'Placement / SIWES Fee',
+            self::CATEGORY_REFRESHMENT => 'Refreshment Fee',
+            self::CATEGORY_NATIONAL => 'National Fee',
+            self::CATEGORY_INDUCTION => 'Induction Fee',
+            self::CATEGORY_CERTIFICATE => 'Certificate Fee',
+            default => $this->category ? Str::headline($this->category) : 'General Fee',
+        };
     }
 }

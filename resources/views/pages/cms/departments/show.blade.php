@@ -180,26 +180,26 @@ new #[Layout('layouts.app')] #[Title('Department Summary')] class extends Compon
     }
 }; ?>
 
-<div class="flex h-full w-full flex-1 flex-col gap-6">
+<div class="flex h-full w-full min-w-0 max-w-full flex-1 flex-col gap-6 overflow-x-hidden">
     {{-- Header --}}
-    <div class="flex flex-col md:flex-row md:items-start justify-between gap-4 p-6 bg-white dark:bg-zinc-800 rounded-2xl border border-zinc-200 dark:border-zinc-700 shadow-xs">
-        <div class="space-y-2 min-w-0">
-            <div class="flex flex-wrap items-center gap-2">
+    <div class="flex flex-col md:flex-row md:items-start justify-between gap-4 p-4 sm:p-6 bg-white dark:bg-zinc-800 rounded-2xl border border-zinc-200 dark:border-zinc-700 shadow-xs min-w-0">
+        <div class="space-y-2 min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-2 min-w-0">
                 <flux:badge :color="$department->status === 'active' ? 'green' : 'zinc'" size="sm">
                     {{ ucfirst($department->status) }}
                 </flux:badge>
                 @if ($department->faculty)
-                    <flux:badge color="indigo" size="sm">{{ $department->faculty }}</flux:badge>
+                    <flux:badge color="indigo" size="sm" class="max-w-full !whitespace-normal text-left break-words">{{ $department->faculty }}</flux:badge>
                 @endif
                 @if ($department->institution)
-                    <flux:badge color="sky" size="sm">{{ $department->institution->name }}</flux:badge>
+                    <flux:badge color="sky" size="sm" class="max-w-full !whitespace-normal text-left break-words">{{ $department->institution->name }}</flux:badge>
                 @endif
             </div>
 
-            <flux:heading size="xl" class="font-bold">{{ $department->name }}</flux:heading>
+            <flux:heading size="xl" class="font-bold break-words">{{ $department->name }}</flux:heading>
 
             @if ($department->description)
-                <p class="text-sm text-zinc-600 dark:text-zinc-400 max-w-3xl">{{ $department->description }}</p>
+                <p class="text-sm text-zinc-600 dark:text-zinc-400 max-w-3xl break-words">{{ $department->description }}</p>
             @endif
 
             <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400 pt-1">
@@ -207,7 +207,7 @@ new #[Layout('layouts.app')] #[Title('Department Summary')] class extends Compon
                     {{ __('Grading System:') }}
                     <strong class="text-zinc-700 dark:text-zinc-300">{{ $department->gradingSystem?->name ?? __('Default System') }}</strong>
                 </span>
-                <span>&bull;</span>
+                <span class="hidden sm:inline">&bull;</span>
                 <span>
                     {{ __('Max Session Units:') }}
                     <strong class="text-zinc-700 dark:text-zinc-300">{{ $department->max_session_units ?? 24 }}</strong>
@@ -215,7 +215,7 @@ new #[Layout('layouts.app')] #[Title('Department Summary')] class extends Compon
             </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2 shrink-0">
+        <div class="flex flex-wrap items-center gap-2 w-full md:w-auto md:shrink-0">
             <flux:button icon="arrow-left" variant="ghost" :href="route('cms.departments.index')" wire:navigate>
                 {{ __('Back to Departments') }}
             </flux:button>
@@ -229,7 +229,7 @@ new #[Layout('layouts.app')] #[Title('Department Summary')] class extends Compon
 
     {{-- Summary Metrics --}}
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <flux:card class="space-y-1">
+        <flux:card class="space-y-1 min-w-0">
             <div class="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                 <span>{{ __('Programs') }}</span>
                 <flux:icon.academic-cap class="size-4 text-indigo-500" />
@@ -240,7 +240,7 @@ new #[Layout('layouts.app')] #[Title('Department Summary')] class extends Compon
             </div>
         </flux:card>
 
-        <flux:card class="space-y-1">
+        <flux:card class="space-y-1 min-w-0">
             <div class="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                 <span>{{ __('Courses') }}</span>
                 <flux:icon.book-open class="size-4 text-sky-500" />
@@ -251,7 +251,7 @@ new #[Layout('layouts.app')] #[Title('Department Summary')] class extends Compon
             </div>
         </flux:card>
 
-        <flux:card class="space-y-1">
+        <flux:card class="space-y-1 min-w-0">
             <div class="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                 <span>{{ __('Students') }}</span>
                 <flux:icon.user-group class="size-4 text-emerald-500" />
@@ -262,7 +262,7 @@ new #[Layout('layouts.app')] #[Title('Department Summary')] class extends Compon
             </div>
         </flux:card>
 
-        <flux:card class="space-y-1">
+        <flux:card class="space-y-1 min-w-0">
             <div class="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                 <span>{{ __('Dept. Staff Roles') }}</span>
                 <flux:icon.shield-check class="size-4 text-amber-500" />
@@ -281,8 +281,8 @@ new #[Layout('layouts.app')] #[Title('Department Summary')] class extends Compon
     {{-- Leadership & Student Breakdown --}}
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {{-- Department Leadership & Configuration --}}
-        <flux:card class="space-y-5">
-            <div class="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-700/60 pb-3">
+        <flux:card class="space-y-5 min-w-0 overflow-hidden">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 dark:border-zinc-700/60 pb-3">
                 <flux:heading size="lg">{{ __('Leadership & Scoped Roles') }}</flux:heading>
                 @can('departments.edit')
                     <flux:button size="xs" variant="ghost" :href="route('cms.departments.edit', $department)" wire:navigate>
@@ -296,25 +296,25 @@ new #[Layout('layouts.app')] #[Title('Department Summary')] class extends Compon
                     {{ __('Head of Department (HOD)') }}
                 </div>
                 @if ($department->hod)
-                    <div class="flex items-center justify-between gap-3">
-                        <div>
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3">
+                        <div class="min-w-0 flex-1">
                             @can('staff.view')
-                                <a href="{{ route('cms.staff.show', $department->hod) }}" class="font-semibold text-zinc-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400" wire:navigate>
+                                <a href="{{ route('cms.staff.show', $department->hod) }}" class="font-semibold text-zinc-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 break-words" wire:navigate>
                                     {{ $department->hod->first_name }} {{ $department->hod->last_name }}
                                 </a>
                             @else
-                                <div class="font-semibold text-zinc-900 dark:text-white">
+                                <div class="font-semibold text-zinc-900 dark:text-white break-words">
                                     {{ $department->hod->first_name }} {{ $department->hod->last_name }}
                                 </div>
                             @endcan
-                            <div class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                            <div class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 break-all">
                                 {{ $department->hod->staff_number }}
                                 @if ($department->hod->email)
                                     &bull; {{ $department->hod->email }}
                                 @endif
                             </div>
                         </div>
-                        <flux:badge color="indigo" size="sm">{{ __('HOD') }}</flux:badge>
+                        <flux:badge color="indigo" size="sm" class="self-start sm:self-center shrink-0">{{ __('HOD') }}</flux:badge>
                     </div>
                 @else
                     <p class="text-sm text-zinc-500 italic">{{ __('No Head of Department has been assigned.') }}</p>
@@ -326,14 +326,14 @@ new #[Layout('layouts.app')] #[Title('Department Summary')] class extends Compon
                     {{ __('Assigned Departmental Officers') }}
                 </div>
                 @if ($scopedRoles->isNotEmpty())
-                    <div class="divide-y divide-zinc-100 dark:divide-zinc-800 rounded-xl border border-zinc-200 dark:border-zinc-700">
+                    <div class="divide-y divide-zinc-100 dark:divide-zinc-800 rounded-xl border border-zinc-200 dark:border-zinc-700 overflow-hidden">
                         @foreach ($scopedRoles as $officer)
-                            <div class="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm">
-                                <div class="min-w-0">
+                            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 py-2.5 text-sm">
+                                <div class="min-w-0 flex-1">
                                     <div class="font-medium text-zinc-900 dark:text-white truncate">{{ $officer->user_name }}</div>
                                     <div class="text-xs text-zinc-500 truncate">{{ $officer->user_email }}</div>
                                 </div>
-                                <flux:badge color="zinc" size="sm" class="shrink-0">{{ $officer->role_name }}</flux:badge>
+                                <flux:badge color="zinc" size="sm" class="self-start sm:self-center max-w-full !whitespace-normal text-left">{{ $officer->role_name }}</flux:badge>
                             </div>
                         @endforeach
                     </div>
@@ -344,8 +344,8 @@ new #[Layout('layouts.app')] #[Title('Department Summary')] class extends Compon
         </flux:card>
 
         {{-- Student Distribution --}}
-        <flux:card class="space-y-5">
-            <div class="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-700/60 pb-3">
+        <flux:card class="space-y-5 min-w-0 overflow-hidden">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 dark:border-zinc-700/60 pb-3">
                 <flux:heading size="lg">{{ __('Student Enrollment Breakdown') }}</flux:heading>
                 @if ($activeSession)
                     <flux:badge color="sky" size="sm">{{ $activeSession->name }}</flux:badge>
@@ -360,7 +360,7 @@ new #[Layout('layouts.app')] #[Title('Department Summary')] class extends Compon
                     @foreach (['active' => 'green', 'graduated' => 'indigo', 'suspended' => 'amber', 'withdrawn' => 'red', 'deceased' => 'zinc'] as $statusKey => $color)
                         @php $count = (int) ($statusCounts[$statusKey] ?? 0); @endphp
                         @if ($count > 0 || $statusKey === 'active')
-                            <div class="rounded-lg border border-zinc-200 dark:border-zinc-700 px-3 py-2 flex items-center justify-between">
+                            <div class="rounded-lg border border-zinc-200 dark:border-zinc-700 px-3 py-2 flex items-center justify-between gap-2 min-w-0">
                                 <flux:badge :color="$color" size="sm">{{ ucfirst($statusKey) }}</flux:badge>
                                 <span class="font-bold text-sm text-zinc-900 dark:text-white">{{ number_format($count) }}</span>
                             </div>
@@ -396,21 +396,21 @@ new #[Layout('layouts.app')] #[Title('Department Summary')] class extends Compon
     </div>
 
     {{-- Programs Offered --}}
-    <flux:card class="space-y-4">
+    <flux:card class="space-y-4 min-w-0 overflow-hidden">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-100 dark:border-zinc-700/60 pb-3">
-            <div class="flex items-center gap-2.5">
-                <flux:icon.academic-cap class="size-5 text-zinc-400" />
+            <div class="flex flex-wrap items-center gap-2.5 min-w-0">
+                <flux:icon.academic-cap class="size-5 text-zinc-400 shrink-0" />
                 <flux:heading size="lg">{{ __('Programs in this Department') }}</flux:heading>
                 <flux:badge color="zinc" size="sm">{{ $programs->count() }}</flux:badge>
             </div>
             @can('programs.create')
-                <flux:button size="xs" variant="ghost" icon="plus" :href="route('cms.programs.create')" wire:navigate>
+                <flux:button size="xs" variant="ghost" icon="plus" :href="route('cms.programs.create')" wire:navigate class="self-start sm:self-auto">
                     {{ __('Add Program') }}
                 </flux:button>
             @endcan
         </div>
 
-        <div class="relative overflow-x-auto">
+        <div class="relative w-full overflow-x-auto">
             <flux:table>
                 <flux:table.columns>
                     <flux:table.column>{{ __('Program') }}</flux:table.column>
@@ -482,16 +482,16 @@ new #[Layout('layouts.app')] #[Title('Department Summary')] class extends Compon
     </flux:card>
 
     {{-- Department Courses --}}
-    <flux:card class="space-y-4">
+    <flux:card class="space-y-4 min-w-0 overflow-hidden">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-100 dark:border-zinc-700/60 pb-3">
-            <div class="flex items-center gap-2.5">
-                <flux:icon.book-open class="size-5 text-zinc-400" />
+            <div class="flex flex-wrap items-center gap-2.5 min-w-0">
+                <flux:icon.book-open class="size-5 text-zinc-400 shrink-0" />
                 <flux:heading size="lg">{{ __('Department Courses') }}</flux:heading>
                 <flux:badge color="zinc" size="sm">{{ $totalCourses }}</flux:badge>
             </div>
-            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                <flux:input wire:model.live.debounce.300ms="courseSearch" icon="magnifying-glass" :placeholder="__('Search code or title...')" class="sm:w-56" clearable />
-                <flux:select wire:model.live="courseLevel" class="sm:w-36">
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+                <flux:input wire:model.live.debounce.300ms="courseSearch" icon="magnifying-glass" :placeholder="__('Search code or title...')" class="w-full sm:w-56" clearable />
+                <flux:select wire:model.live="courseLevel" class="w-full sm:w-36">
                     <option value="">{{ __('All Levels') }}</option>
                     @foreach ($availableLevels as $lvl)
                         <option value="{{ $lvl }}">{{ $lvl }} {{ __('Level') }}</option>
@@ -500,7 +500,7 @@ new #[Layout('layouts.app')] #[Title('Department Summary')] class extends Compon
             </div>
         </div>
 
-        <div class="relative overflow-x-auto">
+        <div class="relative w-full overflow-x-auto">
             <flux:table :paginate="$courses">
                 <flux:table.columns>
                     <flux:table.column>{{ __('Code') }}</flux:table.column>

@@ -1,9 +1,11 @@
 <?php
 
+use App\Models\IdCardRequest;
 use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\Receipt;
 use App\Models\StudentInvoice;
+use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -177,14 +179,20 @@ new #[Layout('layouts.app')] #[Title('Manage Student Invoices')] class extends C
         $studentInvoiceIds = $this->invoice->studentInvoices()->pluck('id');
 
         if ($studentInvoiceIds->isNotEmpty()) {
-            $paymentIds = Payment::whereIn('student_invoice_id', $studentInvoiceIds)->pluck('id');
+            DB::transaction(function () use ($studentInvoiceIds): void {
+                IdCardRequest::query()
+                    ->whereIn('student_invoice_id', $studentInvoiceIds)
+                    ->update(['student_invoice_id' => null]);
 
-            if ($paymentIds->isNotEmpty()) {
-                Receipt::whereIn('payment_id', $paymentIds)->delete();
-                Payment::whereIn('id', $paymentIds)->delete();
-            }
+                $paymentIds = Payment::query()->whereIn('student_invoice_id', $studentInvoiceIds)->pluck('id');
 
-            $this->invoice->studentInvoices()->delete();
+                if ($paymentIds->isNotEmpty()) {
+                    Receipt::query()->whereIn('payment_id', $paymentIds)->delete();
+                    Payment::query()->whereIn('id', $paymentIds)->delete();
+                }
+
+                $this->invoice->studentInvoices()->delete();
+            });
 
             $this->dispatch('notify', [
                 'type' => 'success',
@@ -302,7 +310,10 @@ new #[Layout('layouts.app')] #[Title('Manage Student Invoices')] class extends C
         <div class="flex items-start sm:items-center gap-3 sm:gap-4 min-w-0">
             <flux:button icon="chevron-left" variant="ghost" :href="route('cms.invoices.index')" wire:navigate class="shrink-0" />
             <div class="min-w-0 flex-1">
-                <flux:heading size="xl" class="break-words text-lg sm:text-xl leading-tight">Invoices for: {{ $invoice->title }}</flux:heading>
+                <div class="flex flex-wrap items-center gap-2">
+                    <flux:heading size="xl" class="break-words text-lg sm:text-xl leading-tight">Invoices for: {{ $invoice->title }}</flux:heading>
+                    <span class="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium leading-tight bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800/60 whitespace-nowrap">{{ $invoice->categoryLabel() }}</span>
+                </div>
                 <flux:subheading class="text-xs sm:text-sm text-zinc-500">Manage individual student records for this template.</flux:subheading>
             </div>
         </div>

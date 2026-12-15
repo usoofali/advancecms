@@ -5,6 +5,8 @@ use App\Models\Institution;
 use App\Models\Staff;
 use App\Models\User;
 use Database\Seeders\RbacSeeder;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Livewire\Volt\Volt;
 
@@ -105,4 +107,41 @@ test('staff can load and update gender and date of birth on profile settings', f
     $staff->refresh();
     expect($staff->gender)->toBe('male');
     expect($staff->date_of_birth?->format('Y-m-d'))->toBe('1992-08-20');
+});
+
+test('profile photo upload rejects images larger than 500 KB and accepts images up to 500 KB', function () {
+    Storage::fake('public');
+    $this->seed(RbacSeeder::class);
+
+    $institution = Institution::factory()->create();
+    $staff = Staff::factory()->create([
+        'institution_id' => $institution->id,
+        'email' => 'photo.limit@example.com',
+        'phone' => '08012345678',
+    ]);
+
+    $user = User::where('email', 'photo.limit@example.com')->firstOrFail();
+
+    $oversizedPhoto = UploadedFile::fake()->image('large.jpg')->size(501);
+
+    Livewire::actingAs($user)
+        ->test(Profile::class)
+        ->set('photo', $oversizedPhoto)
+        ->assertHasErrors(['photo' => 'max'])
+        ->assertSet('photo', null);
+
+    expect($staff->fresh()->photo_path)->toBeNull();
+
+    $validPhoto = UploadedFile::fake()->image('valid.jpg')->size(500);
+
+    Livewire::actingAs($user)
+        ->test(Profile::class)
+        ->set('photo', $validPhoto)
+        ->assertHasNoErrors('photo')
+        ->call('updateProfile')
+        ->assertHasNoErrors();
+
+    $staff->refresh();
+    expect($staff->photo_path)->not->toBeNull();
+    Storage::disk('public')->assertExists($staff->photo_path);
 });

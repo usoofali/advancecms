@@ -5,6 +5,7 @@ namespace App\Livewire\Settings;
 use App\Models\User;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -123,6 +124,35 @@ class Profile extends Component
     }
 
     /**
+     * Validate the uploaded profile photo immediately when selected.
+     */
+    public function updatedPhoto(): void
+    {
+        try {
+            $this->validate([
+                'photo' => ['nullable', 'image', 'max:500'],
+            ], $this->photoValidationMessages());
+        } catch (ValidationException $e) {
+            $this->reset('photo');
+
+            throw $e;
+        }
+    }
+
+    /**
+     * Custom validation messages for profile photo uploads.
+     *
+     * @return array<string, string>
+     */
+    protected function photoValidationMessages(): array
+    {
+        return [
+            'photo.image' => __('The selected file must be a valid image.'),
+            'photo.max' => __('The profile picture is too big. Please upload an image that is 500 KB or less.'),
+        ];
+    }
+
+    /**
      * Update the profile for the currently authenticated user.
      */
     public function updateProfile(): void
@@ -131,6 +161,7 @@ class Profile extends Component
         $user = Auth::user();
 
         $rules = [
+            'photo' => ['nullable', 'image', 'max:500'],
             'phone' => ['required', 'string', 'max:20'],
             'gender' => ['nullable', 'string', 'in:male,female'],
             'date_of_birth' => ['nullable', 'date', 'before:today'],
@@ -198,7 +229,7 @@ class Profile extends Component
             ]);
         }
 
-        $this->validate($rules);
+        $this->validate($rules, $this->photoValidationMessages());
 
         $photoPath = null;
         if ($this->photo) {

@@ -28,6 +28,7 @@ class BookletTemplate extends Model
         'header_title',
         'affiliation_text',
         'address_text',
+        'primary_logo_path',
         'secondary_logo_path',
         'back_crest_path',
         'watermark_text',
@@ -92,6 +93,23 @@ class BookletTemplate extends Model
             : $number;
     }
 
+    public function resolvedPrimaryLogoPath(?Institution $institution = null): ?string
+    {
+        return $this->primary_logo_path ?: ($institution ?? $this->institution)?->logo_path;
+    }
+
+    public function resolvedBackCrestPath(?Institution $institution = null): ?string
+    {
+        return $this->back_crest_path ?: $this->resolvedPrimaryLogoPath($institution);
+    }
+
+    public function getPrimaryLogoUrlAttribute(): ?string
+    {
+        $path = $this->resolvedPrimaryLogoPath();
+
+        return $path ? Storage::url($path) : null;
+    }
+
     public function getSecondaryLogoUrlAttribute(): ?string
     {
         return $this->secondary_logo_path ? Storage::url($this->secondary_logo_path) : null;
@@ -99,7 +117,9 @@ class BookletTemplate extends Model
 
     public function getBackCrestUrlAttribute(): ?string
     {
-        return $this->back_crest_path ? Storage::url($this->back_crest_path) : null;
+        $path = $this->resolvedBackCrestPath();
+
+        return $path ? Storage::url($path) : null;
     }
 
     public function institution(): BelongsTo

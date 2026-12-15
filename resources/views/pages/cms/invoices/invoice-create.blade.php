@@ -644,34 +644,36 @@ new #[Layout('layouts.app')] #[Title('Manage Invoice')] class extends Component
 
         <!-- Invoice Items -->
         <flux:card class="space-y-6">
-            <div class="flex items-center justify-between">
+            <div class="flex flex-wrap items-center justify-between gap-3">
                 <flux:heading size="lg">Invoice Items</flux:heading>
                 <flux:button variant="subtle" icon="plus" size="sm" wire:click="addItem">Add Item</flux:button>
             </div>
 
             <div class="space-y-4">
                 @foreach ($items as $index => $item)
-                <div class="flex items-start gap-4" wire:key="item-{{ $index }}">
-                    <div class="flex-1">
+                <div class="flex flex-col sm:flex-row sm:items-start gap-3 sm:gap-4 p-3 sm:p-0 rounded-xl sm:rounded-none border border-zinc-200/80 dark:border-zinc-800 sm:border-0 bg-zinc-50/50 dark:bg-zinc-900/40 sm:bg-transparent" wire:key="item-{{ $index }}">
+                    <div class="w-full sm:flex-1 min-w-0">
                         <flux:input wire:model="items.{{ $index }}.item_name"
                             placeholder="Item Name (e.g. Tuition Fee)" />
                         <flux:error name="items.{{ $index }}.item_name" />
                     </div>
-                    <div class="w-48">
-                        <flux:input type="number" wire:model="items.{{ $index }}.amount" placeholder="Amount"
-                            prefix="₦" />
-                        <flux:error name="items.{{ $index }}.amount" />
-                    </div>
-                    <div class="pt-2">
-                        <flux:button variant="ghost" icon="trash" size="sm" variant="danger"
-                            wire:click="removeItem({{ $index }})" :disabled="count($items) === 1" />
+                    <div class="flex items-start gap-2 sm:contents">
+                        <div class="flex-1 sm:flex-none sm:w-48 min-w-0">
+                            <flux:input type="number" wire:model="items.{{ $index }}.amount" placeholder="Amount"
+                                prefix="₦" />
+                            <flux:error name="items.{{ $index }}.amount" />
+                        </div>
+                        <div class="pt-1 shrink-0">
+                            <flux:button variant="danger" icon="trash" size="sm"
+                                wire:click="removeItem({{ $index }})" :disabled="count($items) === 1" />
+                        </div>
                     </div>
                 </div>
                 @endforeach
             </div>
         </flux:card>
 
-        <div class="flex items-center justify-end gap-4">
+        <div class="flex flex-wrap items-center justify-end gap-3 sm:gap-4">
             <flux:button variant="ghost" href="{{ route('cms.invoices.index') }}">Cancel</flux:button>
             <flux:button variant="subtle" wire:click="save('draft')">{{ __('Save as Draft') }}</flux:button>
             <flux:button variant="primary" wire:click="save('published')">{{ __('Publish Invoice') }}</flux:button>

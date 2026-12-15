@@ -40,7 +40,27 @@ new #[Layout('layouts.app')] #[Title('Examination Booklets')] class extends Comp
 
     public bool $showGeneratorModal = false;
 
+    public bool $showEditModal = false;
+
     public bool $showDeleteModal = false;
+
+    public ?int $editingBatchId = null;
+
+    public string $edit_title = '';
+
+    public string $edit_exam_code = '';
+
+    public string $edit_paper = '';
+
+    public string $edit_level_set = '';
+
+    public string $edit_course_title = '';
+
+    public string $edit_exam_date = '';
+
+    public string $edit_exam_time = '';
+
+    public bool $edit_sync_items = true;
 
     public ?int $deletingBatchId = null;
 
@@ -153,10 +173,7 @@ new #[Layout('layouts.app')] #[Title('Examination Booklets')] class extends Comp
             $activeSession = AcademicSession::where('status', 'active')->first();
             if ($activeSession) {
                 $this->academic_session_id = (string) $activeSession->id;
-                $activeSemester = Semester::where('academic_session_id', $activeSession->id)
-                    ->where('status', 'active')
-                    ->first()
-                    ?? Semester::where('academic_session_id', $activeSession->id)->first();
+                $activeSemester = Semester::where('academic_session_id', $activeSession->id)->first();
                 if ($activeSemester) {
                     $this->semester_id = (string) $activeSemester->id;
                 }
@@ -187,9 +204,17 @@ new #[Layout('layouts.app')] #[Title('Examination Booklets')] class extends Comp
         $this->previewLoaded = false;
     }
 
+    public function updatedSemesterId(): void
+    {
+        $this->invoice_id = '';
+        $this->candidateRows = [];
+        $this->previewLoaded = false;
+    }
+
     public function updatedProgramId(mixed $value): void
     {
         $this->course_id = '';
+        $this->invoice_id = '';
         $this->candidateRows = [];
         $this->previewLoaded = false;
 
@@ -204,8 +229,17 @@ new #[Layout('layouts.app')] #[Title('Examination Booklets')] class extends Comp
         }
     }
 
+    public function updatedLevel(): void
+    {
+        $this->course_id = '';
+        $this->invoice_id = '';
+        $this->candidateRows = [];
+        $this->previewLoaded = false;
+    }
+
     public function updatedCourseId(mixed $value): void
     {
+        $this->invoice_id = '';
         $this->candidateRows = [];
         $this->previewLoaded = false;
 
@@ -418,6 +452,82 @@ new #[Layout('layouts.app')] #[Title('Examination Booklets')] class extends Comp
         ]);
     }
 
+    public function editBatch(int $batchId): void
+    {
+        Gate::authorize('booklets.generate');
+        $batch = BookletBatch::with(['course', 'items'])->findOrFail($batchId);
+        $this->authorizeBatchAccess($batch);
+
+        $this->resetValidation();
+        $this->editingBatchId = $batch->id;
+        $this->edit_title = (string) $batch->title;
+        $this->edit_exam_code = (string) ($batch->exam_code ?? '');
+        $this->edit_paper = (string) ($batch->paper ?? '');
+        $this->edit_level_set = (string) ($batch->level_set ?? '');
+        $this->edit_course_title = (string) ($batch->course?->title ?? $batch->items->first()?->course_title ?? '');
+        $this->edit_exam_date = (string) ($batch->exam_date ?? '');
+        $this->edit_exam_time = (string) ($batch->exam_time ?? '');
+        $this->edit_sync_items = true;
+        $this->showEditModal = true;
+    }
+
+    public function updateBatch(): void
+    {
+        Gate::authorize('booklets.generate');
+        if (! $this->editingBatchId) {
+            return;
+        }
+
+        $validated = $this->validate([
+            'edit_title' => 'required|string|max:160',
+            'edit_exam_code' => 'nullable|string|max:64',
+            'edit_paper' => 'nullable|string|max:64',
+            'edit_level_set' => 'nullable|string|max:64',
+            'edit_course_title' => 'nullable|string|max:255',
+            'edit_exam_date' => 'nullable|string|max:64',
+            'edit_exam_time' => 'nullable|string|max:64',
+            'edit_sync_items' => 'boolean',
+        ]);
+
+        $batch = BookletBatch::findOrFail($this->editingBatchId);
+        $this->authorizeBatchAccess($batch);
+
+        $batch->update([
+            'title' => trim($validated['edit_title']),
+            'exam_code' => trim((string) $validated['edit_exam_code']) ?: null,
+            'paper' => trim((string) $validated['edit_paper']) ?: null,
+            'level_set' => trim((string) $validated['edit_level_set']) ?: null,
+            'exam_date' => trim((string) $validated['edit_exam_date']) ?: null,
+            'exam_time' => trim((string) $validated['edit_exam_time']) ?: null,
+        ]);
+
+        if ($this->edit_sync_items) {
+            $itemUpdates = [
+                'exam_code' => trim((string) $validated['edit_exam_code']) ?: null,
+                'paper' => trim((string) $validated['edit_paper']) ?: null,
+                'exam_date' => trim((string) $validated['edit_exam_date']) ?: null,
+                'exam_time' => trim((string) $validated['edit_exam_time']) ?: null,
+            ];
+
+            if (trim((string) $validated['edit_level_set']) !== '') {
+                $itemUpdates['level_set'] = trim((string) $validated['edit_level_set']);
+            }
+
+            if (trim((string) $validated['edit_course_title']) !== '') {
+                $itemUpdates['course_title'] = trim((string) $validated['edit_course_title']);
+            }
+
+            $batch->items()
+                ->where('status', '!=', 'voided')
+                ->update($itemUpdates);
+        }
+
+        $this->showEditModal = false;
+        $this->editingBatchId = null;
+
+        $this->dispatch('notify', ['type' => 'success', 'message' => __('Booklet batch updated successfully.')]);
+    }
+
     public function confirmDelete(int $batchId): void
     {
         Gate::authorize('booklets.delete');
@@ -475,7 +585,7 @@ new #[Layout('layouts.app')] #[Title('Examination Booklets')] class extends Comp
         $search = trim($this->search);
 
         $batches = BookletBatch::query()
-            ->with(['institution', 'template', 'academicSession', 'semester', 'course', 'createdBy'])
+            ->with(['institution', 'template', 'academicSession', 'semester', 'course', 'invoice', 'createdBy'])
             ->when($tableInstId, fn ($q) => $q->where('institution_id', $tableInstId))
             ->when($this->filter_session_id !== '', fn ($q) => $q->where('academic_session_id', (int) $this->filter_session_id))
             ->when($this->filter_template_id !== '', fn ($q) => $q->where('booklet_template_id', (int) $this->filter_template_id))
@@ -492,6 +602,46 @@ new #[Layout('layouts.app')] #[Title('Examination Booklets')] class extends Comp
         $selectedCount = $this->source_type === 'blank'
             ? max(0, (int) $this->blank_quantity)
             : collect($this->candidateRows)->filter(fn ($r) => (bool) ($r['selected'] ?? false))->count();
+
+        $selectedCourse = $this->course_id !== '' ? Course::with('program')->find((int) $this->course_id) : null;
+        $selectedProgram = $this->program_id !== ''
+            ? Program::find((int) $this->program_id)
+            : $selectedCourse?->program;
+        $effectiveLevel = $this->level !== ''
+            ? (string) $this->level
+            : ($selectedCourse?->level ? (string) $selectedCourse->level : '');
+
+        $invoices = $genInstId
+            ? Invoice::query()
+                ->with('semester')
+                ->where('institution_id', $genInstId)
+                ->where('status', '!=', 'cancelled')
+                ->when($this->academic_session_id !== '', fn ($q) => $q->where('academic_session_id', (int) $this->academic_session_id))
+                ->when($this->semester_id !== '', function ($q): void {
+                    $q->where(function ($sq): void {
+                        $sq->whereNull('semester_id')
+                            ->orWhere('semester_id', (int) $this->semester_id);
+                    });
+                })
+                ->when($selectedProgram, function ($q) use ($selectedProgram): void {
+                    $q->where(function ($dq) use ($selectedProgram): void {
+                        $dq->whereNull('department_id')
+                            ->orWhere('department_id', $selectedProgram->department_id);
+                    })->where(function ($pq) use ($selectedProgram): void {
+                        $pq->whereNull('program_id')
+                            ->orWhere('program_id', $selectedProgram->id);
+                    });
+                })
+                ->when($effectiveLevel !== '', function ($q) use ($effectiveLevel): void {
+                    $q->where(function ($lq) use ($effectiveLevel): void {
+                        $lq->whereNull('level')
+                            ->orWhere('level', '')
+                            ->orWhere('level', $effectiveLevel);
+                    });
+                })
+                ->orderByDesc('id')
+                ->get()
+            : collect();
 
         return [
             'canSwitchInstitution' => $canSwitchInstitution,
@@ -519,39 +669,35 @@ new #[Layout('layouts.app')] #[Title('Examination Booklets')] class extends Comp
                     ->orderBy('course_code')
                     ->get()
                 : collect(),
-            'invoices' => $genInstId
-                ? Invoice::where('institution_id', $genInstId)
-                    ->when($this->academic_session_id !== '', fn ($q) => $q->where('academic_session_id', (int) $this->academic_session_id))
-                    ->orderByDesc('id')
-                    ->get()
-                : collect(),
+            'invoices' => $invoices,
             'batches' => $batches,
             'selectedTemplate' => $selectedTemplate,
+            'selectedInvoice' => $this->invoice_id !== '' ? Invoice::with('semester')->find((int) $this->invoice_id) : null,
             'selectedCount' => $selectedCount,
         ];
     }
 }; ?>
 
-<div class="p-6 space-y-6">
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
+<div class="p-4 sm:p-6 space-y-6">
+    <div class="flex flex-col gap-4">
+        <div class="space-y-1">
             <flux:heading size="xl">{{ __('Examination Booklets') }}</flux:heading>
             <flux:subheading>{{ __('Batch-generate serialized, color-coded booklet covers from course registrations, CSV files, or reserve stock.') }}</flux:subheading>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
-            <flux:button variant="ghost" icon="clipboard-document-list" :href="route('cms.booklets.attendance')" wire:navigate>
+        <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+            <flux:button variant="ghost" icon="clipboard-document-list" :href="route('cms.booklets.attendance')" wire:navigate class="w-full sm:w-auto justify-center">
                 {{ __('Attendance Sheets') }}
             </flux:button>
-            <flux:button variant="ghost" icon="qr-code" :href="route('cms.booklets.serials')" wire:navigate>
+            <flux:button variant="ghost" icon="qr-code" :href="route('cms.booklets.serials')" wire:navigate class="w-full sm:w-auto justify-center">
                 {{ __('Serial Registry') }}
             </flux:button>
             @can('booklets.manage_templates')
-                <flux:button variant="subtle" icon="swatch" :href="route('cms.booklets.templates')" wire:navigate>
+                <flux:button variant="subtle" icon="swatch" :href="route('cms.booklets.templates')" wire:navigate class="col-span-2 sm:col-span-1 w-full sm:w-auto justify-center">
                     {{ __('Templates') }}
                 </flux:button>
             @endcan
             @can('booklets.generate')
-                <flux:button variant="primary" icon="plus" wire:click="openGenerator">
+                <flux:button variant="primary" icon="plus" wire:click="openGenerator" class="col-span-2 sm:col-span-1 w-full sm:w-auto justify-center">
                     {{ __('Generate Booklet Batch') }}
                 </flux:button>
             @endcan
@@ -586,13 +732,14 @@ new #[Layout('layouts.app')] #[Title('Examination Booklets')] class extends Comp
         </flux:select>
     </div>
 
+    <div class="overflow-x-auto">
     <flux:table :paginate="$batches">
         <flux:table.columns>
             <flux:table.column>{{ __('Batch / Course') }}</flux:table.column>
-            <flux:table.column>{{ __('Template') }}</flux:table.column>
-            <flux:table.column>{{ __('Source / Term') }}</flux:table.column>
-            <flux:table.column>{{ __('Serial Range') }}</flux:table.column>
-            <flux:table.column>{{ __('Qty') }}</flux:table.column>
+            <flux:table.column class="hidden md:table-cell">{{ __('Template') }}</flux:table.column>
+            <flux:table.column class="hidden lg:table-cell">{{ __('Source / Term') }}</flux:table.column>
+            <flux:table.column class="hidden sm:table-cell">{{ __('Serial Range') }}</flux:table.column>
+            <flux:table.column class="hidden sm:table-cell">{{ __('Qty') }}</flux:table.column>
             <flux:table.column></flux:table.column>
         </flux:table.columns>
 
@@ -600,7 +747,7 @@ new #[Layout('layouts.app')] #[Title('Examination Booklets')] class extends Comp
             @forelse ($batches as $batch)
                 <flux:table.row :key="$batch->id">
                     <flux:table.cell>
-                        <div class="flex flex-col">
+                        <div class="flex flex-col min-w-0">
                             <div class="flex items-center gap-2 flex-wrap">
                                 <span class="font-bold text-zinc-900 dark:text-white">{{ $batch->title }}</span>
                                 @if ($canSwitchInstitution && $batch->institution)
@@ -610,10 +757,27 @@ new #[Layout('layouts.app')] #[Title('Examination Booklets')] class extends Comp
                             <span class="text-xs text-zinc-500">
                                 {{ $batch->course ? $batch->course->course_code . ' - ' . $batch->course->title : ($batch->exam_code ?: __('Custom / Stock')) }}
                             </span>
+                            @if ($batch->invoice)
+                                <span class="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium mt-0.5">
+                                    {{ __('Invoice:') }} {{ $batch->invoice->title }} ({{ $batch->invoice->categoryLabel() }}){{ $batch->min_payment_percentage !== null ? ' • ≥' . $batch->min_payment_percentage . '%' : '' }}
+                                </span>
+                            @endif
+                            {{-- Compact mobile metadata --}}
+                            <div class="mt-1.5 flex flex-wrap items-center gap-1.5 sm:hidden text-[11px]">
+                                @if ($batch->template)
+                                    <span class="px-1.5 py-0.5 rounded font-black text-white" style="background-color: {{ $batch->template->accent_color }};">
+                                        {{ $batch->template->badge_code }}
+                                    </span>
+                                @endif
+                                <span class="font-mono text-zinc-700 dark:text-zinc-300">
+                                    {{ $batch->template?->formatSerial($batch->start_serial) ?? $batch->start_serial }}–{{ $batch->template?->formatSerial($batch->end_serial) ?? $batch->end_serial }}
+                                </span>
+                                <flux:badge color="indigo" size="sm">{{ number_format($batch->total_booklets) }}</flux:badge>
+                            </div>
                         </div>
                     </flux:table.cell>
 
-                    <flux:table.cell>
+                    <flux:table.cell class="hidden md:table-cell">
                         @if ($batch->template)
                             <div class="flex items-center gap-2">
                                 <span class="px-2 py-0.5 rounded text-xs font-black text-white" style="background-color: {{ $batch->template->accent_color }};">
@@ -624,7 +788,7 @@ new #[Layout('layouts.app')] #[Title('Examination Booklets')] class extends Comp
                         @endif
                     </flux:table.cell>
 
-                    <flux:table.cell>
+                    <flux:table.cell class="hidden lg:table-cell">
                         <div class="flex flex-col text-xs">
                             <span class="uppercase font-semibold text-zinc-700 dark:text-zinc-300">{{ $batch->source_type }}</span>
                             @if ($batch->academicSession)
@@ -633,7 +797,7 @@ new #[Layout('layouts.app')] #[Title('Examination Booklets')] class extends Comp
                         </div>
                     </flux:table.cell>
 
-                    <flux:table.cell>
+                    <flux:table.cell class="hidden sm:table-cell">
                         <span class="font-mono text-xs font-semibold text-zinc-800 dark:text-zinc-200">
                             {{ $batch->template?->formatSerial($batch->start_serial) ?? $batch->start_serial }}
                             &rarr;
@@ -641,7 +805,7 @@ new #[Layout('layouts.app')] #[Title('Examination Booklets')] class extends Comp
                         </span>
                     </flux:table.cell>
 
-                    <flux:table.cell>
+                    <flux:table.cell class="hidden sm:table-cell">
                         <flux:badge color="indigo" size="sm">{{ number_format($batch->total_booklets) }}</flux:badge>
                     </flux:table.cell>
 
@@ -652,6 +816,11 @@ new #[Layout('layouts.app')] #[Title('Examination Booklets')] class extends Comp
                                 <flux:menu.item icon="printer" :href="route('cms.booklets.print', $batch)" target="_blank">
                                     {{ __('Print Booklet Covers') }}
                                 </flux:menu.item>
+                                @can('booklets.generate')
+                                    <flux:menu.item icon="pencil-square" wire:click="editBatch({{ $batch->id }})">
+                                        {{ __('Edit Batch') }}
+                                    </flux:menu.item>
+                                @endcan
                                 @if ($batch->course_id && $batch->academic_session_id && $batch->semester_id)
                                     <flux:menu.item icon="clipboard-document-list"
                                         :href="route('cms.booklets.print-attendance', ['institution_id' => $batch->institution_id, 'session_id' => $batch->academic_session_id, 'semester_id' => $batch->semester_id, 'course_id' => $batch->course_id, 'batch_id' => $batch->id, 'exam_date' => $batch->exam_date, 'exam_time' => $batch->exam_time])"
@@ -680,6 +849,7 @@ new #[Layout('layouts.app')] #[Title('Examination Booklets')] class extends Comp
             @endforelse
         </flux:table.rows>
     </flux:table>
+    </div>
 
     {{-- Batch Generator Modal --}}
     <flux:modal wire:model="showGeneratorModal" class="w-full max-w-5xl">
@@ -722,7 +892,7 @@ new #[Layout('layouts.app')] #[Title('Examination Booklets')] class extends Comp
                 <flux:input wire:model="paper" :label="__('Paper')" placeholder="e.g. Paper I" />
                 <flux:input wire:model="course_title" :label="__('Course Title Override')" placeholder="Auto from selected course" class="sm:col-span-2" />
                 <flux:input wire:model="level_set" :label="__('Level (Set) Override')" placeholder="Auto per student" />
-                <div class="grid grid-cols-2 gap-2">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <flux:input wire:model="exam_date" :label="__('Exam Date')" placeholder="DD/MM/YYYY" />
                     <flux:input wire:model="exam_time" :label="__('Time')" placeholder="09:00 AM" />
                 </div>
@@ -730,57 +900,72 @@ new #[Layout('layouts.app')] #[Title('Examination Booklets')] class extends Comp
 
             @if ($source_type === 'system')
                 <div class="space-y-4">
-                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end">
-                        <flux:select wire:model.live="academic_session_id" :label="__('Session')">
-                            <option value="">{{ __('All Sessions') }}</option>
-                            @foreach ($sessions as $s)
-                                <option value="{{ $s->id }}">{{ $s->name }}</option>
-                            @endforeach
-                        </flux:select>
-
-                        <flux:select wire:model.live="semester_id" :label="__('Semester')" :disabled="$academic_session_id === ''">
-                            <option value="">{{ __('All Semesters') }}</option>
-                            @foreach ($semesters as $sem)
-                                <option value="{{ $sem->id }}">{{ ucfirst($sem->name) }}</option>
-                            @endforeach
-                        </flux:select>
-
-                        <flux:select wire:model.live="program_id" :label="__('Program')">
-                            <option value="">{{ __('All Programs') }}</option>
-                            @foreach ($programs as $prog)
-                                <option value="{{ $prog->id }}">{{ $prog->acronym ? $prog->acronym . ' - ' : '' }}{{ $prog->name }}</option>
-                            @endforeach
-                        </flux:select>
-
-                        <flux:select wire:model.live="level" :label="__('Level')">
-                            <option value="">{{ __('All Levels') }}</option>
-                            @foreach ([100, 200, 300, 400] as $lvl)
-                                <option value="{{ $lvl }}">{{ $lvl }}L</option>
-                            @endforeach
-                        </flux:select>
-
-                        <flux:select wire:model.live="course_id" :label="__('Registered Course')">
-                            <option value="">{{ __('-- Select Course (Optional if Program chosen) --') }}</option>
-                            @foreach ($courses as $course)
-                                <option value="{{ $course->id }}">{{ $course->course_code }} - {{ $course->title }}</option>
-                            @endforeach
-                        </flux:select>
-
-                        <div class="grid grid-cols-3 gap-2">
-                            <flux:select wire:model="invoice_id" :label="__('Fee Check (Optional)')" class="col-span-2">
-                                <option value="">{{ __('No Fee Filter') }}</option>
-                                @foreach ($invoices as $inv)
-                                    <option value="{{ $inv->id }}">{{ $inv->title }}</option>
+                    <div class="grid grid-cols-1 sm:grid-cols-6 gap-3 items-end">
+                        <div class="sm:col-span-3 lg:col-span-2">
+                            <flux:select wire:model.live="academic_session_id" :label="__('Session')">
+                                <option value="">{{ __('All Sessions') }}</option>
+                                @foreach ($sessions as $s)
+                                    <option value="{{ $s->id }}">{{ $s->name }}</option>
                                 @endforeach
                             </flux:select>
-                            <flux:input type="number" wire:model="min_payment_percentage" :label="__('Min %')" placeholder="100" min="0" max="100" />
+                        </div>
+
+                        <div class="sm:col-span-3 lg:col-span-2">
+                            <flux:select wire:model.live="semester_id" :label="__('Semester')" :disabled="$academic_session_id === ''">
+                                <option value="">{{ __('All Semesters') }}</option>
+                                @foreach ($semesters as $sem)
+                                    <option value="{{ $sem->id }}">{{ ucfirst($sem->name) }}</option>
+                                @endforeach
+                            </flux:select>
+                        </div>
+
+                        <div class="sm:col-span-3 lg:col-span-2">
+                            <flux:select wire:model.live="program_id" :label="__('Program')">
+                                <option value="">{{ __('All Programs') }}</option>
+                                @foreach ($programs as $prog)
+                                    <option value="{{ $prog->id }}">{{ $prog->acronym ? $prog->acronym . ' - ' : '' }}{{ $prog->name }}</option>
+                                @endforeach
+                            </flux:select>
+                        </div>
+
+                        <div class="sm:col-span-3 lg:col-span-2">
+                            <flux:select wire:model.live="level" :label="__('Level')">
+                                <option value="">{{ __('All Levels') }}</option>
+                                @foreach ([100, 200, 300, 400] as $lvl)
+                                    <option value="{{ $lvl }}">{{ $lvl }}L</option>
+                                @endforeach
+                            </flux:select>
+                        </div>
+
+                        <div class="sm:col-span-6 lg:col-span-4">
+                            <flux:select wire:model.live="course_id" :label="__('Registered Course')">
+                                <option value="">{{ __('-- Select Course (Optional if Program chosen) --') }}</option>
+                                @foreach ($courses as $course)
+                                    <option value="{{ $course->id }}">{{ $course->course_code }} - {{ $course->title }}</option>
+                                @endforeach
+                            </flux:select>
+                        </div>
+
+                        <div class="sm:col-span-4 lg:col-span-4">
+                            <flux:select wire:model="invoice_id" :label="__('Fee Check (Optional)')">
+                                <option value="">{{ __('No Fee Filter') }}</option>
+                                @foreach ($invoices as $inv)
+                                    <option value="{{ $inv->id }}">
+                                        {{ $inv->title }} ({{ $inv->categoryLabel() }}@if ($inv->semesterLabel()) &bull; {{ $inv->semesterLabel() }}@endif)
+                                    </option>
+                                @endforeach
+                            </flux:select>
+                        </div>
+
+                        <div class="sm:col-span-2 lg:col-span-2">
+                            <flux:input type="number" wire:model="min_payment_percentage" :label="__('Min % Paid')" placeholder="100" min="0" max="100" />
                         </div>
                     </div>
 
                     <flux:error name="course_id" />
 
                     <div>
-                        <flux:button type="button" variant="subtle" icon="users" wire:click="loadSystemCandidates">
+                        <flux:button type="button" variant="subtle" icon="users" wire:click="loadSystemCandidates" class="w-full sm:w-auto justify-center">
                             {{ __('Load Candidate Checklist') }}
                         </flux:button>
                     </div>
@@ -826,11 +1011,16 @@ new #[Layout('layouts.app')] #[Title('Examination Booklets')] class extends Comp
             {{-- Candidate Checklist Preview --}}
             @if ($previewLoaded && $source_type !== 'blank')
                 <div class="space-y-3 border-t border-zinc-200 dark:border-zinc-800 pt-4">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <div class="text-sm font-semibold text-zinc-800 dark:text-zinc-200">
                             {{ __('Candidates Loaded: :total | Selected: :selected', ['total' => count($candidateRows), 'selected' => $selectedCount]) }}
+                            @if ($selectedInvoice)
+                                <span class="block sm:inline sm:ml-2 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                                    &bull; {{ __('Invoice:') }} {{ $selectedInvoice->title }} ({{ $selectedInvoice->categoryLabel() }}){{ $min_payment_percentage !== '' ? ' • ≥' . $min_payment_percentage . '%' : '' }}
+                                </span>
+                            @endif
                         </div>
-                        <div class="flex flex-wrap gap-2">
+                        <div class="flex flex-wrap gap-1.5">
                             <flux:button type="button" size="xs" variant="ghost" wire:click="toggleAllCandidates(true)">{{ __('Mark All') }}</flux:button>
                             <flux:button type="button" size="xs" variant="ghost" wire:click="toggleAllCandidates(false)">{{ __('Unmark All') }}</flux:button>
                             @if ($invoice_id !== '')
@@ -840,14 +1030,14 @@ new #[Layout('layouts.app')] #[Title('Examination Booklets')] class extends Comp
                     </div>
                     <flux:error name="candidateRows" />
 
-                    <div class="max-h-64 overflow-y-auto border border-zinc-200 dark:border-zinc-800 rounded-xl">
+                    <div class="max-h-64 overflow-y-auto overflow-x-auto border border-zinc-200 dark:border-zinc-800 rounded-xl">
                         <table class="min-w-full text-xs divide-y divide-zinc-200 dark:divide-zinc-800">
                             <thead class="bg-zinc-50 dark:bg-zinc-900 sticky top-0">
                                 <tr>
                                     <th class="p-2 text-left w-10">{{ __('Print') }}</th>
                                     <th class="p-2 text-left">{{ __('Adm. No.') }}</th>
                                     <th class="p-2 text-left">{{ __('Candidate') }}</th>
-                                    <th class="p-2 text-left">{{ __('Department / Program') }}</th>
+                                    <th class="p-2 text-left hidden sm:table-cell">{{ __('Department / Program') }}</th>
                                     <th class="p-2 text-left">{{ __('Status / Fee') }}</th>
                                 </tr>
                             </thead>
@@ -858,9 +1048,12 @@ new #[Layout('layouts.app')] #[Title('Examination Booklets')] class extends Comp
                                             <input type="checkbox" wire:model.live="candidateRows.{{ $idx }}.selected"
                                                 class="rounded border-zinc-300 text-indigo-600 focus:ring-indigo-500" />
                                         </td>
-                                        <td class="p-2 font-mono font-semibold">{{ $row['admission_number'] }}</td>
-                                        <td class="p-2">{{ $row['candidate_name'] ?: '—' }}</td>
-                                        <td class="p-2">{{ $row['department_name'] ?: '—' }}</td>
+                                        <td class="p-2 font-mono font-semibold whitespace-nowrap">{{ $row['admission_number'] }}</td>
+                                        <td class="p-2">
+                                            <div>{{ $row['candidate_name'] ?: '—' }}</div>
+                                            <div class="text-[11px] text-zinc-500 sm:hidden">{{ $row['department_name'] ?: '—' }}</div>
+                                        </td>
+                                        <td class="p-2 hidden sm:table-cell">{{ $row['department_name'] ?: '—' }}</td>
                                         <td class="p-2 space-x-1">
                                             @if ($row['already_issued'] ?? false)
                                                 <flux:badge size="sm" color="amber">{{ __('Already Issued: :serial', ['serial' => $row['existing_serial']]) }}</flux:badge>
@@ -898,29 +1091,60 @@ new #[Layout('layouts.app')] #[Title('Examination Booklets')] class extends Comp
                 </div>
             @endif
 
-            <div class="flex justify-end gap-2">
+            <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
                 <flux:modal.close>
-                    <flux:button variant="ghost">{{ __('Cancel') }}</flux:button>
+                    <flux:button variant="ghost" class="w-full sm:w-auto justify-center">{{ __('Cancel') }}</flux:button>
                 </flux:modal.close>
-                <flux:button type="button" variant="primary" icon="printer" wire:click="generateBatch">
+                <flux:button type="button" variant="primary" icon="printer" wire:click="generateBatch" class="w-full sm:w-auto justify-center">
                     {{ __('Generate Booklet Batch') }}
                 </flux:button>
             </div>
         </div>
     </flux:modal>
 
+    {{-- Edit Batch Modal --}}
+    <flux:modal wire:model="showEditModal" class="w-full max-w-2xl">
+        <form wire:submit="updateBatch" class="space-y-5">
+            <div>
+                <flux:heading size="lg">{{ __('Edit Booklet Batch') }}</flux:heading>
+                <flux:subheading>{{ __('Update batch title and examination details without changing assigned serial numbers.') }}</flux:subheading>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <flux:input wire:model="edit_title" :label="__('Batch Title')" class="sm:col-span-2" required />
+                <flux:input wire:model="edit_exam_code" :label="__('Examination Code')" placeholder="e.g. CHE 101" />
+                <flux:input wire:model="edit_paper" :label="__('Paper')" placeholder="e.g. Paper I" />
+                <flux:input wire:model="edit_course_title" :label="__('Course Title')" class="sm:col-span-2" />
+                <flux:input wire:model="edit_level_set" :label="__('Level (Set)')" placeholder="e.g. 200L" />
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <flux:input wire:model="edit_exam_date" :label="__('Exam Date')" placeholder="DD/MM/YYYY" />
+                    <flux:input wire:model="edit_exam_time" :label="__('Time')" placeholder="09:00 AM" />
+                </div>
+            </div>
+
+            <flux:checkbox wire:model="edit_sync_items" :label="__('Apply updated examination fields to all non-voided booklets in this batch')" />
+
+            <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+                <flux:modal.close>
+                    <flux:button variant="ghost" class="w-full sm:w-auto justify-center">{{ __('Cancel') }}</flux:button>
+                </flux:modal.close>
+                <flux:button type="submit" variant="primary" class="w-full sm:w-auto justify-center">{{ __('Save Changes') }}</flux:button>
+            </div>
+        </form>
+    </flux:modal>
+
     {{-- Delete Batch Modal --}}
-    <flux:modal wire:model="showDeleteModal" class="md:w-96">
+    <flux:modal wire:model="showDeleteModal" class="w-full max-w-sm">
         <div class="space-y-5">
             <div>
                 <flux:heading size="lg">{{ __('Delete Booklet Batch') }}</flux:heading>
                 <flux:subheading>{{ __('Are you sure you want to delete this batch and its serial records?') }}</flux:subheading>
             </div>
-            <div class="flex justify-end gap-2">
+            <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
                 <flux:modal.close>
-                    <flux:button variant="ghost">{{ __('Cancel') }}</flux:button>
+                    <flux:button variant="ghost" class="w-full sm:w-auto justify-center">{{ __('Cancel') }}</flux:button>
                 </flux:modal.close>
-                <flux:button variant="danger" wire:click="executeDelete">{{ __('Delete Batch') }}</flux:button>
+                <flux:button variant="danger" wire:click="executeDelete" class="w-full sm:w-auto justify-center">{{ __('Delete Batch') }}</flux:button>
             </div>
         </div>
     </flux:modal>

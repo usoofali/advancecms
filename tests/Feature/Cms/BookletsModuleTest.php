@@ -18,6 +18,7 @@ use App\Models\User;
 use Database\Seeders\RbacSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -51,10 +52,16 @@ it('forbids unauthorized users from booklets routes', function (): void {
         ->assertForbidden();
 });
 
-it('creates color-coded templates and scaffolds program presets', function (): void {
+it('creates color-coded templates, enforces required primary and back logos, and scaffolds program presets', function (): void {
+    $institutionWithoutLogo = Institution::factory()->create([
+        'name' => 'No Logo College',
+        'logo_path' => null,
+    ]);
+
     $institution = Institution::factory()->create([
         'name' => 'Al-Ilmu Science Academy Gusau',
         'address' => 'Janyau Ta Gabas Behind Jumu\'at Mosque, Gusau',
+        'logo_path' => 'logos/al-ilmu.png',
     ]);
     $dept = Department::factory()->for($institution)->create(['name' => 'Languages']);
     $progEng = Program::factory()->create([
@@ -73,6 +80,35 @@ it('creates color-coded templates and scaffolds program presets', function (): v
     $superAdmin = createBookletsOfficer(null, 'Super Admin');
     $this->actingAs($superAdmin);
 
+    // Fails if institution has no default logo and user does not upload a custom primary logo
+    Livewire::test('pages::cms.booklets.templates')
+        ->call('create')
+        ->set('institution_id', (string) $institutionWithoutLogo->id)
+        ->set('name', 'Missing Logo Booklet')
+        ->set('badge_code', 'ENG')
+        ->set('primary_logo_source', 'institution')
+        ->call('save')
+        ->assertHasErrors(['primary_logo']);
+
+    // Works when custom primary logo is uploaded (and secondary affiliate logo stays optional)
+    Storage::fake('public');
+    $customLogo = UploadedFile::fake()->image('primary-crest.png', 100, 100);
+
+    Livewire::test('pages::cms.booklets.templates')
+        ->call('create')
+        ->set('institution_id', (string) $institutionWithoutLogo->id)
+        ->set('name', 'Custom Logo Booklet')
+        ->set('badge_code', 'EDU')
+        ->set('primary_logo_source', 'custom')
+        ->set('primary_logo', $customLogo)
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $customTemplate = BookletTemplate::where('name', 'Custom Logo Booklet')->firstOrFail();
+    expect($customTemplate->primary_logo_path)->not->toBeNull()
+        ->and($customTemplate->secondary_logo_path)->toBeNull()
+        ->and($customTemplate->resolvedBackCrestPath())->toBe($customTemplate->primary_logo_path);
+
     Livewire::test('pages::cms.booklets.templates')
         ->set('filter_institution_id', (string) $institution->id)
         ->call('scaffoldProgramPresets')
@@ -81,6 +117,8 @@ it('creates color-coded templates and scaffolds program presets', function (): v
     expect(BookletTemplate::where('institution_id', $institution->id)->count())->toBe(2)
         ->and(BookletTemplate::where('program_id', $progEng->id)->value('badge_code'))->toBe('ENG')
         ->and(BookletTemplate::where('program_id', $progCsc->id)->value('badge_code'))->toBe('CSC');
+
+    $secondaryBlackLogo = UploadedFile::fake()->image('affiliate.png', 100, 100);
 
     Livewire::test('pages::cms.booklets.templates')
         ->call('create')
@@ -91,14 +129,26 @@ it('creates color-coded templates and scaffolds program presets', function (): v
         ->set('accent_color', '#10803F')
         ->set('paper_size', 'a3_landscape')
         ->set('affiliation_text', 'COLLEGE OF EDUCATION KURA, KANO STATE')
+        ->set('primary_logo_source', 'institution')
+        ->set('secondary_logo', $secondaryBlackLogo)
         ->call('save')
         ->assertHasNoErrors();
 
-    expect(BookletTemplate::where('badge_code', 'GSE')->first())
-        ->not->toBeNull()
+    $gseTemplate = BookletTemplate::where('badge_code', 'GSE')->firstOrFail();
+    expect($gseTemplate)
         ->program_id->toBeNull()
         ->paper_size->toBe('a3_landscape')
-        ->accent_color->toBe('#10803F');
+        ->accent_color->toBe('#10803F')
+        ->and($gseTemplate->resolvedPrimaryLogoPath())->toBe('logos/al-ilmu.png')
+        ->and($gseTemplate->secondary_logo_path)->not->toBeNull();
+
+    // Non-super admin cannot edit another institution's template
+    $otherInstAdmin = createBookletsOfficer($institutionWithoutLogo, 'Institutional Admin');
+    $this->actingAs($otherInstAdmin);
+
+    Livewire::test('pages::cms.booklets.templates')
+        ->call('edit', $gseTemplate->id)
+        ->assertForbidden();
 });
 
 it('loads registered candidates with invoice payment % rules, detects duplicates, allocates sequential serials, and prints covers', function (): void {
@@ -129,7 +179,22 @@ it('loads registered candidates with invoice payment % rules, detects duplicates
         'institution_id' => $institution->id,
         'academic_session_id' => $session->id,
         'semester_id' => $semester->id,
+        'department_id' => $dept->id,
+        'program_id' => $program->id,
+        'level' => '100',
+        'category' => Invoice::CATEGORY_EXAM,
         'title' => 'Tuition Fee 2026',
+    ]);
+
+    Invoice::factory()->create([
+        'institution_id' => $institution->id,
+        'academic_session_id' => $session->id,
+        'semester_id' => $semester->id,
+        'department_id' => $dept->id,
+        'program_id' => $program->id,
+        'level' => '200',
+        'category' => Invoice::CATEGORY_EXAM,
+        'title' => 'Level 200 Only Fee',
     ]);
 
     $studentCleared = Student::create([
@@ -221,6 +286,9 @@ it('loads registered candidates with invoice payment % rules, detects duplicates
         ->set('academic_session_id', (string) $session->id)
         ->set('semester_id', (string) $semester->id)
         ->set('program_id', (string) $program->id)
+        ->set('level', '100')
+        ->assertSee('Tuition Fee 2026 (Examination Fee')
+        ->assertDontSee('Level 200 Only Fee')
         ->set('course_id', (string) $course->id)
         ->set('invoice_id', (string) $invoice->id)
         ->set('min_payment_percentage', '50')
@@ -265,26 +333,49 @@ it('loads registered candidates with invoice payment % rules, detects duplicates
         ->and($reloadedRows[0]['existing_serial'])->toBe('CSC-26-00001')
         ->and($reloadedRows[0]['selected'])->toBeFalse();
 
+    // Batches index displays linked invoice title + category and allows editing batch metadata
+    Livewire::test('pages::cms.booklets.index')
+        ->assertSee('Tuition Fee 2026 (Examination Fee)')
+        ->call('editBatch', $batch->id)
+        ->set('edit_title', 'CSC101 Updated Exam Batch')
+        ->set('edit_paper', 'Paper II')
+        ->set('edit_exam_date', '2026-12-21')
+        ->set('edit_sync_items', true)
+        ->call('updateBatch')
+        ->assertHasNoErrors();
+
+    expect($batch->fresh()->title)->toBe('CSC101 Updated Exam Batch')
+        ->and($batch->fresh()->paper)->toBe('Paper II')
+        ->and($item->fresh()->paper)->toBe('Paper II')
+        ->and($item->fresh()->exam_date)->toBe('2026-12-21')
+        ->and($item->fresh()->serial_number)->toBe('CSC-26-00001');
+
     // Printable Booklet Cover renders pre-filled metadata, serial, and watermark
     $this->get(route('cms.booklets.print', $batch))
         ->assertSuccessful()
         ->assertSee('CSC-26-00001')
         ->assertSee('CSC/2026/001')
         ->assertSee('CSC101')
+        ->assertSee('Paper II')
         ->assertSee('Introduction to Computing')
         ->assertSee('COLLEGE OF EDUCATION KURA')
         ->assertSee("For Examiner's", false)
         ->assertSee('INSTRUCTION TO CANDIDATES');
 
-    // Course Exam Attendance & Sign-Off Sheet renders both registered students + issued serial + carryover CO tag
+    // Course Exam Attendance & Sign-Off Sheet shows course level + program + invoice in header, without Prog / Lvl column
     $this->get(route('cms.booklets.print-attendance', [
         'institution_id' => $institution->id,
         'session_id' => $session->id,
         'semester_id' => $semester->id,
         'course_id' => $course->id,
+        'batch_id' => $batch->id,
     ]))
         ->assertSuccessful()
         ->assertSee('Examination Attendance & Booklet Sign-Off Sheet')
+        ->assertSee('Computer Science')
+        ->assertSee('100L')
+        ->assertSee('Tuition Fee 2026 (Examination Fee)')
+        ->assertDontSee('Prog / Lvl')
         ->assertSee('CSC/2026/001')
         ->assertSee('Amina Bello')
         ->assertSee('CSC-26-00001')

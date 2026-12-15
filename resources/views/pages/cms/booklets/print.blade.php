@@ -114,15 +114,15 @@ new #[Layout('layouts.guest')] #[Title('Print Examination Booklets')] class exte
     </style>
 
     {{-- Screen Print Control Bar --}}
-    <div class="print:hidden sticky top-0 z-40 border-b border-zinc-300 dark:border-zinc-800 bg-white/95 dark:bg-zinc-900/95 backdrop-blur px-4 py-3 mb-6">
-        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-            <div class="flex items-center gap-3">
+    <div class="print:hidden sticky top-0 z-40 border-b border-zinc-300 dark:border-zinc-800 bg-white/95 dark:bg-zinc-900/95 backdrop-blur px-3 sm:px-4 py-3 mb-6">
+        <div class="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div class="flex items-start sm:items-center gap-3 min-w-0">
                 <a href="{{ route('cms.booklets.index') }}" wire:navigate
-                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800">
+                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 shrink-0">
                     &larr; {{ __('Back') }}
                 </a>
-                <div>
-                    <div class="text-sm font-bold text-zinc-900 dark:text-white">{{ $batch->title }}</div>
+                <div class="min-w-0">
+                    <div class="text-sm font-bold text-zinc-900 dark:text-white truncate">{{ $batch->title }}</div>
                     <div class="text-xs text-zinc-500">
                         {{ $items->count() }} {{ __('booklet(s)') }} &bull;
                         {{ __('Page:') }} {{ \App\Models\BookletTemplate::PAPER_SIZES[$batch->template?->paper_size ?? 'a4_landscape'] ?? '' }} &bull;
@@ -131,7 +131,7 @@ new #[Layout('layouts.guest')] #[Title('Print Examination Booklets')] class exte
                 </div>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2 w-full md:w-auto">
                 @unless ($item)
                     <div class="flex items-center gap-1.5 text-xs">
                         <span class="text-zinc-500">{{ __('Seq:') }}</span>
@@ -145,13 +145,13 @@ new #[Layout('layouts.guest')] #[Title('Print Examination Booklets')] class exte
 
                 @can('booklets.generate')
                     <button type="button" wire:click="markPrinted"
-                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-emerald-600 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 cursor-pointer">
+                        class="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-emerald-600 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 cursor-pointer">
                         {{ __('Mark Printed') }}
                     </button>
                 @endcan
 
                 <button type="button"
-                    class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold bg-zinc-900 text-white hover:bg-zinc-800 cursor-pointer shadow-xs"
+                    class="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold bg-zinc-900 text-white hover:bg-zinc-800 cursor-pointer shadow-xs"
                     onclick="(function(t){ var p=document.title; if(t){ document.title=t; } var r=function(){ document.title=p; window.removeEventListener('afterprint', r); }; window.addEventListener('afterprint', r); window.print(); setTimeout(r, 2500); })({{ \Illuminate\Support\Js::from($printFilename) }});">
                     {{ __('Print / Save PDF') }}
                 </button>
@@ -160,19 +160,21 @@ new #[Layout('layouts.guest')] #[Title('Print Examination Booklets')] class exte
     </div>
 
     {{-- Booklet Pages --}}
-    <div class="flex flex-col items-center gap-6 print:block print:gap-0">
-        @forelse ($items as $bookletItem)
-            <div class="booklet-print-page shadow-xl print:shadow-none">
-                <x-booklets.cover-sheet
-                    :template="$batch->template"
-                    :item="$bookletItem"
-                    :institution="$batch->institution"
-                    :uid="'sheet-'.$bookletItem->id" />
-            </div>
-        @empty
-            <div class="bg-white rounded-xl p-10 text-center text-zinc-600 shadow">
-                {{ __('No printable non-voided booklets matched this batch or serial range.') }}
-            </div>
-        @endforelse
+    <div class="w-full overflow-x-auto px-3 sm:px-6 print:overflow-visible print:px-0">
+        <div class="flex flex-col items-center gap-6 min-w-fit mx-auto print:block print:gap-0 print:min-w-0">
+            @forelse ($items as $bookletItem)
+                <div class="booklet-print-page shadow-xl print:shadow-none">
+                    <x-booklets.cover-sheet
+                        :template="$batch->template"
+                        :item="$bookletItem"
+                        :institution="$batch->institution"
+                        :uid="'sheet-'.$bookletItem->id" />
+                </div>
+            @empty
+                <div class="bg-white rounded-xl p-10 text-center text-zinc-600 shadow">
+                    {{ __('No printable non-voided booklets matched this batch or serial range.') }}
+                </div>
+            @endforelse
+        </div>
     </div>
 </div>

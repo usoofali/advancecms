@@ -25,14 +25,18 @@
     $affiliationText = $template->affiliation_text;
     $addressText = $template->address_text ?: ($inst?->address ?? '');
     $watermarkBase = trim((string) ($template->watermark_text ?: $headerTitle));
-    $watermarkChunk = strtoupper($watermarkBase).' * '.strtoupper($watermarkBase).' * ';
+    $watermarkSingle = strtoupper($watermarkBase).'-';
+    $patternWidth = max(48, (int) round(mb_strlen($watermarkSingle) * 2.48));
+    $patternHeight = 5.4;
 
-    $primaryLogoUrl = $inst?->logo_path ? \Illuminate\Support\Facades\Storage::url($inst->logo_path) : null;
+    $primaryLogoPath = $template->resolvedPrimaryLogoPath($inst);
+    $primaryLogoUrl = $primaryLogoPath ? \Illuminate\Support\Facades\Storage::url($primaryLogoPath) : null;
     $secondaryLogoUrl = $template->secondary_logo_url;
-    $backCrestUrl = $template->back_crest_url ?: $primaryLogoUrl;
+    $backCrestPath = $template->resolvedBackCrestPath($inst);
+    $backCrestUrl = $backCrestPath ? \Illuminate\Support\Facades\Storage::url($backCrestPath) : null;
 
     $instructions = is_array($template->instructions) && count($template->instructions) > 0
-        ? $template->instructions
+        ? array_values($template->instructions)
         : \App\Models\BookletTemplate::defaultInstructions();
 
     $examinerRows = max(10, min(32, (int) ($template->examiner_rows ?: 24)));
@@ -51,6 +55,42 @@
     $badgeCode = strtoupper((string) ($template->badge_code ?: 'CSC'));
     $showCandidateName = (bool) $template->show_candidate_name;
 
+    $instructionCount = count($instructions);
+    $estimatedInstructionLines = 0;
+    foreach ($instructions as $idx => $rule) {
+        $textLength = mb_strlen(($idx + 1).'. '.trim((string) $rule));
+        $estimatedInstructionLines += max(1, (int) ceil($textLength / 62));
+    }
+    $effectiveInstructionLines = $estimatedInstructionLines + ($showCandidateName ? 1 : 0);
+
+    $instructionMetrics = match (true) {
+        $effectiveInstructionLines <= 8 => [
+            'a5' => '8.8pt', 'a3' => '12pt', 'portrait' => '11.6pt',
+            'lh' => '1.6', 'gap_a5' => '3.2mm', 'gap_lg' => '4.5mm',
+        ],
+        $effectiveInstructionLines <= 15 => [
+            'a5' => '7.8pt', 'a3' => '10.6pt', 'portrait' => '10.4pt',
+            'lh' => '1.5', 'gap_a5' => '1.2mm', 'gap_lg' => '1.8mm',
+        ],
+        $effectiveInstructionLines <= 20 => [
+            'a5' => '7.1pt', 'a3' => '9.6pt', 'portrait' => '9.4pt',
+            'lh' => '1.38', 'gap_a5' => '0.9mm', 'gap_lg' => '1.3mm',
+        ],
+        $effectiveInstructionLines <= 26 => [
+            'a5' => '6.3pt', 'a3' => '8.6pt', 'portrait' => '8.4pt',
+            'lh' => '1.28', 'gap_a5' => '0.6mm', 'gap_lg' => '0.9mm',
+        ],
+        default => [
+            'a5' => '5.6pt', 'a3' => '7.6pt', 'portrait' => '7.4pt',
+            'lh' => '1.2', 'gap_a5' => '0.4mm', 'gap_lg' => '0.6mm',
+        ],
+    };
+
+    $instrFontSize = $isA3 ? $instructionMetrics['a3'] : ($isFrontOnly ? $instructionMetrics['portrait'] : $instructionMetrics['a5']);
+    $instrLineHeight = $instructionMetrics['lh'];
+    $instrGap = ($isA3 || $isFrontOnly) ? $instructionMetrics['gap_lg'] : $instructionMetrics['gap_a5'];
+    $instrJustify = $instructionCount >= 5 ? 'justify-between' : 'justify-start';
+
     $sheetStyle = match ($paperSize) {
         'a3_landscape' => 'width: 420mm; height: 297mm;',
         'a4_portrait_front' => 'width: 210mm; height: 297mm;',
@@ -66,9 +106,9 @@
     {{-- Repeating Micro-text Security Watermark --}}
     <svg class="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
         <defs>
-            <pattern id="wm-{{ $uid }}" width="260" height="7" patternUnits="userSpaceOnUse">
-                <text x="0" y="5.5" fill="{{ $accent }}" fill-opacity="0.22" font-size="4.4" font-family="Arial, Helvetica, sans-serif" font-weight="600" letter-spacing="0.2">
-                    {{ $watermarkChunk }}
+            <pattern id="wm-{{ $uid }}" width="{{ $patternWidth }}" height="{{ $patternHeight }}" patternUnits="userSpaceOnUse">
+                <text x="0" y="4.3" textLength="{{ $patternWidth }}" lengthAdjust="spacing" fill="{{ $accent }}" fill-opacity="0.22" font-size="4.1" font-family="Arial, Helvetica, sans-serif" font-weight="600">
+                    {{ $watermarkSingle }}
                 </text>
             </pattern>
             <filter id="tint-{{ $uid }}">
@@ -143,7 +183,7 @@
                 <div class="shrink-0 flex items-center justify-center" style="width: {{ $isA3 ? '21mm' : ($isFrontOnly ? '20mm' : '15mm') }}; height: {{ $isA3 ? '21mm' : ($isFrontOnly ? '20mm' : '15mm') }};">
                     @if ($secondaryLogoUrl)
                         <img src="{{ $secondaryLogoUrl }}" alt="Affiliate Logo" class="max-w-full max-h-full object-contain"
-                            style="filter: url(#tint-{{ $uid }}); mix-blend-mode: multiply;" />
+                            style="filter: grayscale(100%) contrast(1.15); mix-blend-mode: multiply;" />
                     @endif
                 </div>
             </div>
@@ -155,78 +195,81 @@
                 <div class="flex-1 flex flex-col justify-between min-w-0">
 
                     {{-- Candidate Dotted Fields --}}
-                    <div class="space-y-0.5" style="font-size: {{ $isA3 ? '9.5pt' : ($isFrontOnly ? '9.5pt' : '7pt') }}; line-height: 1.35;">
+                    <div class="flex flex-col"
+                        style="gap: {{ $isA3 ? '2.4mm' : ($isFrontOnly ? '2.4mm' : '1.5mm') }}; font-size: {{ $isA3 ? '11pt' : ($isFrontOnly ? '10.8pt' : '8.2pt') }}; line-height: 1.45;">
                         <div class="flex items-baseline gap-1">
                             <span class="font-semibold shrink-0">Candidate's Adm. No.:</span>
                             <span class="flex-1 border-b border-dotted font-bold text-zinc-900 px-1 truncate"
-                                style="border-color: {{ $accent }}; min-height: 1.15em;">{{ $admNo }}</span>
+                                style="border-color: {{ $accent }}; min-height: 1.2em;">{{ $admNo }}</span>
                         </div>
 
                         @if ($showCandidateName)
                             <div class="flex items-baseline gap-1">
                                 <span class="font-semibold shrink-0">Candidate Name:</span>
                                 <span class="flex-1 border-b border-dotted font-bold text-zinc-900 px-1 truncate"
-                                    style="border-color: {{ $accent }}; min-height: 1.15em;">{{ $candidateName }}</span>
+                                    style="border-color: {{ $accent }}; min-height: 1.2em;">{{ $candidateName }}</span>
                             </div>
                         @endif
 
                         <div class="flex items-baseline gap-1">
                             <span class="font-semibold shrink-0">Department:</span>
                             <span class="flex-1 border-b border-dotted font-bold text-zinc-900 px-1 truncate"
-                                style="border-color: {{ $accent }}; min-height: 1.15em;">{{ $departmentName }}</span>
+                                style="border-color: {{ $accent }}; min-height: 1.2em;">{{ $departmentName }}</span>
                         </div>
 
                         <div class="flex items-baseline gap-1">
                             <span class="font-semibold shrink-0">Examination Code:</span>
                             <span class="flex-1 border-b border-dotted font-bold text-zinc-900 px-1 truncate"
-                                style="border-color: {{ $accent }}; min-height: 1.15em;">{{ $examCode }}</span>
+                                style="border-color: {{ $accent }}; min-height: 1.2em;">{{ $examCode }}</span>
                             <span class="font-semibold shrink-0 ml-1">Paper:</span>
                             <span class="w-[28%] border-b border-dotted font-bold text-zinc-900 px-1 truncate"
-                                style="border-color: {{ $accent }}; min-height: 1.15em;">{{ $paper }}</span>
+                                style="border-color: {{ $accent }}; min-height: 1.2em;">{{ $paper }}</span>
                         </div>
 
                         <div class="flex items-baseline gap-1">
                             <span class="font-semibold shrink-0">Level (Set):</span>
                             <span class="flex-1 border-b border-dotted font-bold text-zinc-900 px-1 truncate"
-                                style="border-color: {{ $accent }}; min-height: 1.15em;">{{ $levelSet }}</span>
+                                style="border-color: {{ $accent }}; min-height: 1.2em;">{{ $levelSet }}</span>
                         </div>
 
                         <div class="flex items-baseline gap-1">
                             <span class="font-semibold shrink-0">Course:</span>
                             <span class="flex-1 border-b border-dotted font-bold text-zinc-900 px-1 truncate"
-                                style="border-color: {{ $accent }}; min-height: 1.15em;">{{ $courseTitle }}</span>
+                                style="border-color: {{ $accent }}; min-height: 1.2em;">{{ $courseTitle }}</span>
                         </div>
 
                         <div class="flex items-baseline gap-1">
                             <span class="font-semibold shrink-0">Date:</span>
                             <span class="flex-1 border-b border-dotted font-bold text-zinc-900 px-1 truncate"
-                                style="border-color: {{ $accent }}; min-height: 1.15em;">{{ $examDate }}</span>
+                                style="border-color: {{ $accent }}; min-height: 1.2em;">{{ $examDate }}</span>
                             <span class="font-semibold shrink-0 ml-1">Time:</span>
                             <span class="w-[34%] border-b border-dotted font-bold text-zinc-900 px-1 truncate"
-                                style="border-color: {{ $accent }}; min-height: 1.15em;">{{ $examTime }}</span>
+                                style="border-color: {{ $accent }}; min-height: 1.2em;">{{ $examTime }}</span>
                         </div>
                     </div>
 
                     {{-- Program / Course Acronym Banner --}}
-                    <div class="text-center font-black uppercase tracking-widest leading-none my-0.5"
-                        style="font-size: {{ $isA3 ? '38pt' : ($isFrontOnly ? '36pt' : '27pt') }}; letter-spacing: 0.08em;">
+                    <div class="text-center font-black uppercase tracking-widest leading-none"
+                        style="font-size: {{ $isA3 ? '42pt' : ($isFrontOnly ? '40pt' : '30pt') }}; letter-spacing: 0.08em; padding: {{ $isA3 ? '2.5mm 0' : ($isFrontOnly ? '2.5mm 0' : '1.6mm 0') }};">
                         {{ $badgeCode }}
                     </div>
 
                     {{-- Supervisor Signature Line --}}
-                    <div class="flex items-baseline gap-1" style="font-size: {{ $isA3 ? '8.5pt' : ($isFrontOnly ? '8.5pt' : '6.4pt') }};">
+                    <div class="flex items-baseline gap-1"
+                        style="font-size: {{ $isA3 ? '10.2pt' : ($isFrontOnly ? '10pt' : '7.5pt') }}; margin-bottom: {{ $isA3 ? '2.5mm' : ($isFrontOnly ? '2.5mm' : '1.8mm') }};">
                         <span class="font-bold uppercase shrink-0">SUPERVISOR SIGN.:</span>
-                        <span class="flex-1 border-b border-dotted" style="border-color: {{ $accent }}; min-height: 1em;"></span>
+                        <span class="flex-1 border-b border-dotted" style="border-color: {{ $accent }}; min-height: 1.1em;"></span>
                     </div>
 
                     {{-- Instructions to Candidates --}}
-                    <div class="flex-1 flex flex-col justify-center py-1">
-                        <div class="text-center font-black uppercase tracking-wide"
-                            style="font-size: {{ $isA3 ? '12.5pt' : ($isFrontOnly ? '12pt' : '9pt') }}; margin-bottom: {{ $isA3 ? '2mm' : '1mm' }};">
+                    <div class="flex-1 flex flex-col min-h-0"
+                        style="padding-bottom: {{ $isA3 ? '2.5mm' : ($isFrontOnly ? '2.5mm' : '1.8mm') }};">
+                        <div class="text-center font-black uppercase tracking-wide shrink-0"
+                            style="font-size: {{ $isA3 ? '14.5pt' : ($isFrontOnly ? '14pt' : '10.5pt') }}; margin-bottom: {{ $isA3 ? '2.5mm' : ($isFrontOnly ? '2.5mm' : '1.8mm') }};">
                             INSTRUCTION TO CANDIDATES
                         </div>
-                        <div class="space-y-1 font-semibold"
-                            style="font-size: {{ $isA3 ? '8.6pt' : ($isFrontOnly ? '8.4pt' : '6.3pt') }}; line-height: 1.32;">
+                        <div class="flex-1 flex flex-col {{ $instrJustify }} font-semibold"
+                            style="font-size: {{ $instrFontSize }}; line-height: {{ $instrLineHeight }}; gap: {{ $instrGap }};">
                             @foreach ($instructions as $idx => $rule)
                                 <div>{{ $idx + 1 }}. {{ $rule }}</div>
                             @endforeach
@@ -234,8 +277,8 @@
                     </div>
 
                     {{-- Bottom Candidate Question Index Boxes --}}
-                    <div class="grid border"
-                        style="grid-template-columns: repeat({{ $questionBoxes }}, minmax(0, 1fr)); border-color: {{ $accent }}; border-width: 1.2px; height: {{ $isA3 ? '10.5mm' : ($isFrontOnly ? '10mm' : '7.5mm') }};">
+                    <div class="grid border shrink-0"
+                        style="grid-template-columns: repeat({{ $questionBoxes }}, minmax(0, 1fr)); border-color: {{ $accent }}; border-width: 1.2px; height: {{ $isA3 ? '10.5mm' : ($isFrontOnly ? '10mm' : '7.8mm') }};">
                         @for ($i = 0; $i < $questionBoxes; $i++)
                             <div class="h-full {{ $i < $questionBoxes - 1 ? 'border-r' : '' }}"
                                 style="border-color: {{ $accent }}; border-width: 1px;"></div>
@@ -246,14 +289,14 @@
                 {{-- Right Column: Serial Number + For Examiner's Use Only Table --}}
                 <div class="flex flex-col shrink-0" style="width: 28%;">
                     <div class="flex items-baseline gap-1 mb-1"
-                        style="font-size: {{ $isA3 ? '9.5pt' : ($isFrontOnly ? '9pt' : '6.8pt') }};">
+                        style="font-size: {{ $isA3 ? '10pt' : ($isFrontOnly ? '9.8pt' : '7.2pt') }};">
                         <span class="font-bold uppercase shrink-0">SERIAL NO.</span>
                         <span class="flex-1 border-b border-dotted font-mono font-black text-zinc-900 text-right px-0.5 truncate"
                             style="border-color: {{ $accent }};">{{ $serialNumber }}</span>
                     </div>
 
                     <table class="w-full flex-1 border-collapse text-center"
-                        style="border: 1.4px solid {{ $accent }}; font-size: {{ $isA3 ? '8.5pt' : ($isFrontOnly ? '8.2pt' : '6.2pt') }};">
+                        style="border: 1.4px solid {{ $accent }}; font-size: {{ $isA3 ? '9pt' : ($isFrontOnly ? '8.8pt' : '6.6pt') }};">
                         <thead>
                             <tr>
                                 <th colspan="2" class="font-bold py-1 leading-tight"

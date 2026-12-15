@@ -18,17 +18,17 @@ class BookletGenerationService
     /**
      * Color presets modeled on institutional booklet cover themes.
      *
-     * @var array<string, array{label: string, hex: string, sample_code: string}>
+     * @var array<string, array{label: string, hex: string}>
      */
     public const INK_PRESETS = [
-        'maroon' => ['label' => 'Maroon (ENG)', 'hex' => '#7C2456', 'sample_code' => 'ENG'],
-        'teal' => ['label' => 'Teal (HAU)', 'hex' => '#2E6B62', 'sample_code' => 'HAU'],
-        'royal_blue' => ['label' => 'Royal Blue (SOS)', 'hex' => '#0A74BD', 'sample_code' => 'SOS'],
-        'orange' => ['label' => 'Burnt Orange (ISC)', 'hex' => '#D97F28', 'sample_code' => 'ISC'],
-        'charcoal' => ['label' => 'Charcoal (EDU)', 'hex' => '#222222', 'sample_code' => 'EDU'],
-        'gold' => ['label' => 'Gold (CSC)', 'hex' => '#9E8040', 'sample_code' => 'CSC'],
-        'navy' => ['label' => 'Deep Navy (BIO)', 'hex' => '#211D6C', 'sample_code' => 'BIO'],
-        'green' => ['label' => 'Forest Green (GSE)', 'hex' => '#10803F', 'sample_code' => 'GSE'],
+        'maroon' => ['label' => 'Maroon', 'hex' => '#7C2456'],
+        'teal' => ['label' => 'Teal', 'hex' => '#2E6B62'],
+        'royal_blue' => ['label' => 'Royal Blue', 'hex' => '#0A74BD'],
+        'orange' => ['label' => 'Burnt Orange', 'hex' => '#D97F28'],
+        'charcoal' => ['label' => 'Charcoal', 'hex' => '#222222'],
+        'gold' => ['label' => 'Gold', 'hex' => '#9E8040'],
+        'navy' => ['label' => 'Deep Navy', 'hex' => '#211D6C'],
+        'green' => ['label' => 'Forest Green', 'hex' => '#10803F'],
     ];
 
     /**

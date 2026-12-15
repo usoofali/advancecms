@@ -57,10 +57,7 @@ new #[Layout('layouts.app')] #[Title('Course Exam Attendance Sheets')] class ext
             $activeSession = AcademicSession::where('status', 'active')->first();
             if ($activeSession) {
                 $this->session_id = (string) $activeSession->id;
-                $activeSem = Semester::where('academic_session_id', $activeSession->id)
-                    ->where('status', 'active')
-                    ->first()
-                    ?? Semester::where('academic_session_id', $activeSession->id)->first();
+                $activeSem = Semester::where('academic_session_id', $activeSession->id)->first();
                 if ($activeSem) {
                     $this->semester_id = (string) $activeSem->id;
                 }
@@ -165,18 +162,18 @@ new #[Layout('layouts.app')] #[Title('Course Exam Attendance Sheets')] class ext
     }
 }; ?>
 
-<div class="p-6 space-y-6">
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
+<div class="p-4 sm:p-6 space-y-6">
+    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div class="flex-1 min-w-0 space-y-1">
             <flux:heading size="xl">{{ __('Course Exam Attendance Sheets') }}</flux:heading>
             <flux:subheading>{{ __('Generate printable sign-in & script sign-off attendance sheets for all students registered in a course.') }}</flux:subheading>
         </div>
-        <div class="flex items-center gap-2">
-            <flux:button variant="ghost" icon="arrow-left" :href="route('cms.booklets.index')" wire:navigate>
+        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full lg:w-auto shrink-0">
+            <flux:button variant="ghost" icon="arrow-left" :href="route('cms.booklets.index')" wire:navigate class="w-full sm:w-auto justify-center">
                 {{ __('Back to Booklets') }}
             </flux:button>
             @if ($printUrl)
-                <flux:button variant="primary" icon="printer" :href="$printUrl" target="_blank">
+                <flux:button variant="primary" icon="printer" :href="$printUrl" target="_blank" class="w-full sm:w-auto justify-center">
                     {{ __('Print Attendance Sheet') }}
                 </flux:button>
             @endif
@@ -247,18 +244,19 @@ new #[Layout('layouts.app')] #[Title('Course Exam Attendance Sheets')] class ext
                     <flux:subheading size="xs">{{ __('Issued Booklet Serial Nos. are automatically matched when booklets have been generated for this course.') }}</flux:subheading>
                 </div>
                 @if ($printUrl && $roster->isNotEmpty())
-                    <flux:button variant="primary" size="sm" icon="printer" :href="$printUrl" target="_blank">
+                    <flux:button variant="primary" size="sm" icon="printer" :href="$printUrl" target="_blank" class="w-full sm:w-auto justify-center">
                         {{ __('Print Attendance Sheet') }}
                     </flux:button>
                 @endif
             </div>
 
+            <div class="overflow-x-auto">
             <flux:table>
                 <flux:table.columns>
                     <flux:table.column>{{ __('S/N') }}</flux:table.column>
                     <flux:table.column>{{ __('Matric / Adm. No.') }}</flux:table.column>
                     <flux:table.column>{{ __('Candidate Name') }}</flux:table.column>
-                    <flux:table.column>{{ __('Program / Level') }}</flux:table.column>
+                    <flux:table.column class="hidden sm:table-cell">{{ __('Program / Level') }}</flux:table.column>
                     <flux:table.column>{{ __('Booklet Serial No.') }}</flux:table.column>
                 </flux:table.columns>
 
@@ -266,14 +264,17 @@ new #[Layout('layouts.app')] #[Title('Course Exam Attendance Sheets')] class ext
                     @forelse ($roster as $idx => $student)
                         <flux:table.row>
                             <flux:table.cell>{{ $idx + 1 }}</flux:table.cell>
-                            <flux:table.cell class="font-mono font-semibold">{{ $student['admission_number'] }}</flux:table.cell>
+                            <flux:table.cell class="font-mono font-semibold whitespace-nowrap">{{ $student['admission_number'] }}</flux:table.cell>
                             <flux:table.cell>
-                                <span>{{ $student['full_name'] }}</span>
-                                @if ($student['is_carryover'])
-                                    <flux:badge size="sm" color="amber" class="ml-1">{{ __('CO') }}</flux:badge>
-                                @endif
+                                <div>
+                                    <span>{{ $student['full_name'] }}</span>
+                                    @if ($student['is_carryover'])
+                                        <flux:badge size="sm" color="amber" class="ml-1">{{ __('CO') }}</flux:badge>
+                                    @endif
+                                </div>
+                                <div class="text-[11px] text-zinc-500 sm:hidden">{{ $student['program_acronym'] }} &bull; {{ $student['level'] }}L</div>
                             </flux:table.cell>
-                            <flux:table.cell>{{ $student['program_acronym'] }} &bull; {{ $student['level'] }}L</flux:table.cell>
+                            <flux:table.cell class="hidden sm:table-cell">{{ $student['program_acronym'] }} &bull; {{ $student['level'] }}L</flux:table.cell>
                             <flux:table.cell>
                                 @if ($student['serial_number'])
                                     <flux:badge size="sm" color="emerald" class="font-mono">{{ $student['serial_number'] }}</flux:badge>
@@ -291,6 +292,7 @@ new #[Layout('layouts.app')] #[Title('Course Exam Attendance Sheets')] class ext
                     @endforelse
                 </flux:table.rows>
             </flux:table>
+            </div>
         </flux:card>
     @endif
 </div>

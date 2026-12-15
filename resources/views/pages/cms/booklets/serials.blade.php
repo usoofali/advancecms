@@ -165,13 +165,13 @@ new #[Layout('layouts.app')] #[Title('Booklet Serial Registry')] class extends C
     }
 }; ?>
 
-<div class="p-6 space-y-6">
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
+<div class="p-4 sm:p-6 space-y-6">
+    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div class="flex-1 min-w-0 space-y-1">
             <flux:heading size="xl">{{ __('Booklet Serial Registry') }}</flux:heading>
             <flux:subheading>{{ __('Audit issued serial numbers, reprint individual covers, or void & reissue damaged booklets.') }}</flux:subheading>
         </div>
-        <flux:button variant="ghost" icon="arrow-left" :href="route('cms.booklets.index')" wire:navigate>
+        <flux:button variant="ghost" icon="arrow-left" :href="route('cms.booklets.index')" wire:navigate class="w-full sm:w-auto justify-center shrink-0">
             {{ __('Back to Generator') }}
         </flux:button>
     </div>
@@ -204,11 +204,12 @@ new #[Layout('layouts.app')] #[Title('Booklet Serial Registry')] class extends C
         </flux:select>
     </div>
 
+    <div class="overflow-x-auto">
     <flux:table :paginate="$items">
         <flux:table.columns>
             <flux:table.column>{{ __('Serial No.') }}</flux:table.column>
             <flux:table.column>{{ __('Candidate / Course') }}</flux:table.column>
-            <flux:table.column>{{ __('Template') }}</flux:table.column>
+            <flux:table.column class="hidden md:table-cell">{{ __('Template') }}</flux:table.column>
             <flux:table.column>{{ __('Status / Reprints') }}</flux:table.column>
             <flux:table.column></flux:table.column>
         </flux:table.columns>
@@ -217,14 +218,14 @@ new #[Layout('layouts.app')] #[Title('Booklet Serial Registry')] class extends C
             @forelse ($items as $item)
                 <flux:table.row :key="$item->id">
                     <flux:table.cell>
-                        <div class="font-mono font-bold text-zinc-900 dark:text-white">{{ $item->serial_number }}</div>
+                        <div class="font-mono font-bold text-zinc-900 dark:text-white whitespace-nowrap">{{ $item->serial_number }}</div>
                         @if ($canSwitchInstitution && $item->institution)
                             <div class="text-[11px] text-zinc-500">{{ $item->institution->acronym ?: $item->institution->name }}</div>
                         @endif
                     </flux:table.cell>
 
                     <flux:table.cell>
-                        <div class="flex flex-col text-xs">
+                        <div class="flex flex-col text-xs min-w-0">
                             <span class="font-semibold text-zinc-900 dark:text-white">
                                 {{ $item->admission_number ?: __('Blank Reserve') }}
                                 @if ($item->candidate_name)
@@ -234,10 +235,17 @@ new #[Layout('layouts.app')] #[Title('Booklet Serial Registry')] class extends C
                             <span class="text-zinc-500">
                                 {{ $item->exam_code }}{{ $item->course_title ? ' - ' . $item->course_title : '' }}
                             </span>
+                            @if ($item->template)
+                                <div class="mt-1 md:hidden">
+                                    <span class="px-1.5 py-0.5 rounded text-[10px] font-black text-white" style="background-color: {{ $item->template->accent_color }};">
+                                        {{ $item->template->badge_code }}
+                                    </span>
+                                </div>
+                            @endif
                         </div>
                     </flux:table.cell>
 
-                    <flux:table.cell>
+                    <flux:table.cell class="hidden md:table-cell">
                         @if ($item->template)
                             <span class="px-2 py-0.5 rounded text-xs font-black text-white" style="background-color: {{ $item->template->accent_color }};">
                                 {{ $item->template->badge_code }}
@@ -299,8 +307,9 @@ new #[Layout('layouts.app')] #[Title('Booklet Serial Registry')] class extends C
             @endforelse
         </flux:table.rows>
     </flux:table>
+    </div>
 
-    <flux:modal wire:model="showVoidModal" class="md:w-96">
+    <flux:modal wire:model="showVoidModal" class="w-full max-w-sm">
         <div class="space-y-5">
             <div>
                 <flux:heading size="lg">{{ __('Void & Reissue Serial') }}</flux:heading>
@@ -309,11 +318,11 @@ new #[Layout('layouts.app')] #[Title('Booklet Serial Registry')] class extends C
                 </flux:subheading>
             </div>
             <flux:input wire:model="void_reason" :label="__('Reason (Optional)')" placeholder="{{ __('e.g. Paper jam / misprint') }}" />
-            <div class="flex justify-end gap-2">
+            <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
                 <flux:modal.close>
-                    <flux:button variant="ghost">{{ __('Cancel') }}</flux:button>
+                    <flux:button variant="ghost" class="w-full sm:w-auto justify-center">{{ __('Cancel') }}</flux:button>
                 </flux:modal.close>
-                <flux:button variant="danger" wire:click="executeVoidAndReissue">{{ __('Void & Reissue') }}</flux:button>
+                <flux:button variant="danger" wire:click="executeVoidAndReissue" class="w-full sm:w-auto justify-center">{{ __('Void & Reissue') }}</flux:button>
             </div>
         </div>
     </flux:modal>

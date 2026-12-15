@@ -290,7 +290,7 @@
         @endif
 
         {{-- Teaching & Academic Supervision --}}
-        @if ($show_teaching_kpis || $user->can('projects.supervise') || $user->can('placements.supervise'))
+        @if ($show_teaching_kpis || (config('modules.academic_projects') && $user->can('projects.supervise')) || (config('modules.placements') && $user->can('placements.supervise')))
             <flux:card class="flex flex-col justify-between">
                 <div>
                     <div class="flex items-center gap-2.5">
@@ -310,18 +310,18 @@
                                 <flux:badge size="sm" color="amber">{{ $today_timetable_count }} {{ __('today') }}</flux:badge>
                             </a>
                         @endif
-                        @can('projects.supervise')
+                        @if (config('modules.academic_projects') && $user->can('projects.supervise'))
                             <a href="{{ route('cms.projects.my-supervisions') }}" wire:navigate class="flex items-center justify-between rounded-lg bg-zinc-50 px-3 py-2 text-sm text-zinc-700 transition hover:bg-zinc-100 dark:bg-zinc-800/60 dark:text-zinc-200 dark:hover:bg-zinc-800">
                                 <span>{{ __('Project Supervisions') }}</span>
                                 <flux:badge size="sm" color="indigo">{{ $supervised_projects_count }}</flux:badge>
                             </a>
-                        @endcan
-                        @can('placements.supervise')
+                        @endif
+                        @if (config('modules.placements') && $user->can('placements.supervise'))
                             <a href="{{ route('cms.placements.my-supervisions') }}" wire:navigate class="flex items-center justify-between rounded-lg bg-zinc-50 px-3 py-2 text-sm text-zinc-700 transition hover:bg-zinc-100 dark:bg-zinc-800/60 dark:text-zinc-200 dark:hover:bg-zinc-800">
                                 <span>{{ __('Placement Supervisions') }}</span>
                                 <flux:icon.arrow-right class="size-4 text-zinc-400" />
                             </a>
-                        @endcan
+                        @endif
                     </div>
                 </div>
             </flux:card>

@@ -150,6 +150,12 @@ class RbacSeeder extends Seeder
             'payroll.manage_loans' => 'Create, edit, pause, cancel, and record manual repayments for staff loans',
             'payroll.reports' => 'View and export departmental payroll summaries and bank payment schedules',
             'payroll.view_own_payslip' => 'View and print your own approved monthly payslips',
+
+            // Examination Booklets Module Permissions
+            'booklets.view' => 'View booklet batches, serial registry, and course exam attendance sheets',
+            'booklets.manage_templates' => 'Create and configure color-coded examination booklet templates',
+            'booklets.generate' => 'Generate serialized examination booklet batches and reprint/void serials',
+            'booklets.delete' => 'Delete booklet batches and unused booklet templates',
         ];
 
         // Plain-language labels for standard CRUD models
@@ -244,6 +250,7 @@ class RbacSeeder extends Seeder
                         'projects.view', 'projects.manage_sessions', 'projects.assign_supervisors', 'projects.review_topics', 'projects.supervise', 'projects.view_dept', 'projects.reports',
                         'inventory.view', 'inventory.view_all', 'inventory.reconcile', 'inventory.assign_officers', 'inventory.reports',
                         'payroll.view', 'payroll.manage', 'payroll.create_run', 'payroll.approve', 'payroll.mark_paid', 'payroll.manage_loans', 'payroll.reports', 'payroll.view_own_payslip',
+                        'booklets.view', 'booklets.manage_templates', 'booklets.generate', 'booklets.delete',
                         'dashboard.view', 'id_cards.request', 'id_cards.manage',
                         'activity_logs.view', 'activity_logs.export',
                         'institutions.assign_roles', 'departments.assign_roles', 'courses.assign_roles', 'cbt_exams.assign_roles',
@@ -293,6 +300,7 @@ class RbacSeeder extends Seeder
                         'projects.view', 'projects.manage_sessions', 'projects.assign_supervisors', 'projects.review_topics', 'projects.supervise', 'projects.view_dept', 'projects.reports',
                         'inventory.view', 'inventory_categories.view', 'inventory_items.view', 'inventory_locations.view', 'inventory.reconcile', 'inventory.reports',
                         'payroll.view_own_payslip',
+                        'booklets.view', 'booklets.generate',
                         'activity_logs.view', 'activity_logs.export',
                         'dashboard.view', 'id_cards.request',
                     ]
@@ -309,7 +317,7 @@ class RbacSeeder extends Seeder
                 'description' => 'Manage student registrations, transcripts, exam cards, and academic records',
                 'permissions' => array_merge(
                     $crud(['registrations']),
-                    ['reports.generate', 'attendance.view_history', 'attendance.manage', 'staff_attendance.view_own', 'staff_attendance.manage', 'cbt_data.sync', 'cbt_sync.view', 'cbt_sync.manage_tokens', 'cbt_results.view', 'cbt_results.review', 'students.change_status', 'registrations.print_form', 'registrations.print_exam_card', 'placements.reports', 'placements.view', 'projects.reports', 'projects.view', 'dashboard.view', 'id_cards.request']
+                    ['reports.generate', 'attendance.view_history', 'attendance.manage', 'staff_attendance.view_own', 'staff_attendance.manage', 'cbt_data.sync', 'cbt_sync.view', 'cbt_sync.manage_tokens', 'cbt_results.view', 'cbt_results.review', 'students.change_status', 'registrations.print_form', 'registrations.print_exam_card', 'placements.reports', 'placements.view', 'projects.reports', 'projects.view', 'booklets.view', 'booklets.generate', 'dashboard.view', 'id_cards.request']
                 ),
             ],
             'Admission Officer' => [
@@ -329,6 +337,7 @@ class RbacSeeder extends Seeder
                         'cbt_data.sync', 'cbt_results.view', 'cbt_results.review', 'cbt_results.approve', 'cbt_results.reject', 'cbt_results.mass_action',
                         'cbt_sync.view', 'cbt_questions.import', 'cbt_questions.export', 'results.export', 'results.import',
                         'placements.reports',
+                        'booklets.view', 'booklets.manage_templates', 'booklets.generate', 'booklets.delete',
                         'activity_logs.view', 'activity_logs.export',
                         'dashboard.view', 'id_cards.request',
                     ]

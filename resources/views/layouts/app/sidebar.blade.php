@@ -201,21 +201,25 @@
                         </flux:sidebar.item>
                     @endcan
 
-                    @can('placements.view_personal')
-                        <flux:sidebar.item icon="briefcase" icon:class="text-cyan-500 dark:text-cyan-400"
-                            :href="route('cms.placements.student.index')"
-                            :current="request()->routeIs('cms.placements.student.index')" wire:navigate>
-                            {{ __('My Placements') }}
-                        </flux:sidebar.item>
-                    @endcan
+                    @if (config('modules.placements'))
+                        @can('placements.view_personal')
+                            <flux:sidebar.item icon="briefcase" icon:class="text-cyan-500 dark:text-cyan-400"
+                                :href="route('cms.placements.student.index')"
+                                :current="request()->routeIs('cms.placements.student.index')" wire:navigate>
+                                {{ __('My Placements') }}
+                            </flux:sidebar.item>
+                        @endcan
+                    @endif
 
-                    @can('projects.view_personal')
-                        <flux:sidebar.item icon="academic-cap" icon:class="text-purple-500 dark:text-purple-400"
-                            :href="route('cms.projects.student.index')"
-                            :current="request()->routeIs('cms.projects.student.index')" wire:navigate>
-                            {{ __('My Academic Project') }}
-                        </flux:sidebar.item>
-                    @endcan
+                    @if (config('modules.academic_projects'))
+                        @can('projects.view_personal')
+                            <flux:sidebar.item icon="academic-cap" icon:class="text-purple-500 dark:text-purple-400"
+                                :href="route('cms.projects.student.index')"
+                                :current="request()->routeIs('cms.projects.student.index')" wire:navigate>
+                                {{ __('My Academic Project') }}
+                            </flux:sidebar.item>
+                        @endcan
+                    @endif
 
                     @can('id_cards.request')
                         <flux:sidebar.item icon="identification" icon:class="text-lime-500 dark:text-lime-400"
@@ -276,8 +280,9 @@
                 </flux:sidebar.group>
             @endcanany
 
-            @canany(['placements.view', 'placements.organizations', 'placements.types', 'placements.manage', 'placements.supervisors', 'placements.supervise', 'placements.reports', 'placements.templates'])
-                <flux:sidebar.group :heading="__('Placements')" class="grid" expandable expanded="false">
+            @if (config('modules.placements'))
+                @canany(['placements.view', 'placements.organizations', 'placements.types', 'placements.manage', 'placements.supervisors', 'placements.supervise', 'placements.reports', 'placements.templates'])
+                    <flux:sidebar.group :heading="__('Placements')" class="grid" expandable expanded="false">
                     @can('placements.view')
                         <flux:sidebar.item icon="chart-bar" icon:class="text-cyan-500 dark:text-cyan-400"
                             :href="route('cms.placements.index')" :current="request()->routeIs('cms.placements.index')"
@@ -343,9 +348,11 @@
                     @endcan
                 </flux:sidebar.group>
             @endcanany
+            @endif
 
-            @canany(['projects.view', 'projects.manage_sessions', 'projects.supervise', 'projects.reports', 'projects.view_dept'])
-                <flux:sidebar.group :heading="__('Academic Projects')" class="grid" expandable expanded="false">
+            @if (config('modules.academic_projects'))
+                @canany(['projects.view', 'projects.manage_sessions', 'projects.supervise', 'projects.reports', 'projects.view_dept'])
+                    <flux:sidebar.group :heading="__('Academic Projects')" class="grid" expandable expanded="false">
                     @can('projects.view')
                         <flux:sidebar.item icon="academic-cap" icon:class="text-indigo-500 dark:text-indigo-400"
                             :href="route('cms.projects.index')" :current="request()->routeIs('cms.projects.index')"
@@ -379,9 +386,11 @@
                     @endcan
                 </flux:sidebar.group>
             @endcanany
+            @endif
 
-            @canany(['cbt_exams.view', 'cbt_questions.view', 'cbt_sync.view', 'cbt_results.view'])
-                <flux:sidebar.group :heading="__('CBT Exams')" class="grid" expandable expanded="false">
+            @if (config('modules.cbt_exams'))
+                @canany(['cbt_exams.view', 'cbt_questions.view', 'cbt_sync.view', 'cbt_results.view'])
+                    <flux:sidebar.group :heading="__('CBT Exams')" class="grid" expandable expanded="false">
                     @can('cbt_exams.view')
                         <flux:sidebar.item icon="clipboard-document-list" icon:class="text-rose-500 dark:text-rose-400"
                             :href="route('cms.cbt.exams')" :current="request()->routeIs('cms.cbt.exams*')" wire:navigate>
@@ -417,6 +426,7 @@
                     @endcan
                 </flux:sidebar.group>
             @endcanany
+            @endif
 
             @canany(['ca_tests.view', 'courses.view_assigned', 'courses.view_dept', 'registrations.view_personal'])
                 <flux:sidebar.group :heading="__('Online C.A')" class="grid" expandable expanded="false">
@@ -508,8 +518,9 @@
                 </flux:sidebar.group>
             @endcanany
 
-            @canany(['attendance.take', 'attendance.manage', 'attendance.view_history', 'attendance.view_own', 'staff_attendance.view_own', 'staff_attendance.manage', 'attendance_payments.process'])
-                <flux:sidebar.group :heading="__('Attendance')" class="grid" expandable :expanded="request()->routeIs('cms.attendance.*', 'cms.staff-attendance.*') ? 'true' : 'false'">
+            @if (config('modules.attendance'))
+                @canany(['attendance.take', 'attendance.manage', 'attendance.view_history', 'attendance.view_own', 'staff_attendance.view_own', 'staff_attendance.manage', 'attendance_payments.process'])
+                    <flux:sidebar.group :heading="__('Attendance')" class="grid" expandable :expanded="request()->routeIs('cms.attendance.*', 'cms.staff-attendance.*') ? 'true' : 'false'">
                     @can('staff_attendance.manage')
                         <flux:sidebar.item icon="qr-code" icon:class="text-emerald-500 dark:text-emerald-400"
                             :href="route('cms.staff-attendance.manage')" :current="request()->routeIs('cms.staff-attendance.manage')"
@@ -567,9 +578,11 @@
                     @endcan
                 </flux:sidebar.group>
             @endcanany
+            @endif
 
-            @canany(['inventory.view', 'inventory_items.view', 'inventory_locations.view', 'inventory.reconcile', 'inventory.reports'])
-                <flux:sidebar.group :heading="__('Inventory')" class="grid" expandable :expanded="request()->routeIs('cms.inventory.*') ? 'true' : 'false'">
+            @if (config('modules.inventory'))
+                @canany(['inventory.view', 'inventory_items.view', 'inventory_locations.view', 'inventory.reconcile', 'inventory.reports'])
+                    <flux:sidebar.group :heading="__('Inventory')" class="grid" expandable :expanded="request()->routeIs('cms.inventory.*') ? 'true' : 'false'">
                     @can('inventory.view')
                         <flux:sidebar.item icon="archive-box" icon:class="text-cyan-500 dark:text-cyan-400"
                             :href="route('cms.inventory.index')" :current="request()->routeIs('cms.inventory.index')"
@@ -611,9 +624,11 @@
                     @endcan
                 </flux:sidebar.group>
             @endcanany
+            @endif
 
-            @canany(['payroll.view', 'payroll.manage', 'payroll.create_run', 'payroll.view_own_payslip'])
-                <flux:sidebar.group :heading="__('Payroll')" class="grid" expandable :expanded="request()->routeIs('cms.payroll.*') ? 'true' : 'false'">
+            @if (config('modules.payroll'))
+                @canany(['payroll.view', 'payroll.manage', 'payroll.create_run', 'payroll.view_own_payslip'])
+                    <flux:sidebar.group :heading="__('Payroll')" class="grid" expandable :expanded="request()->routeIs('cms.payroll.*') ? 'true' : 'false'">
                     @can('payroll.view')
                         <flux:sidebar.item icon="banknotes" icon:class="text-emerald-500 dark:text-emerald-400"
                             :href="route('cms.payroll.index')" :current="request()->routeIs('cms.payroll.index')"
@@ -661,6 +676,43 @@
                     @endcan
                 </flux:sidebar.group>
             @endcanany
+            @endif
+
+            @if (config('modules.booklets'))
+                @canany(['booklets.view', 'booklets.manage_templates', 'booklets.generate'])
+                    <flux:sidebar.group :heading="__('Booklets')" class="grid" expandable :expanded="request()->routeIs('cms.booklets.*') ? 'true' : 'false'">
+                        @can('booklets.view')
+                            <flux:sidebar.item icon="book-open" icon:class="text-rose-500 dark:text-rose-400"
+                                :href="route('cms.booklets.index')" :current="request()->routeIs('cms.booklets.index')"
+                                wire:navigate>
+                                {{ __('Generate Booklets') }}
+                            </flux:sidebar.item>
+                        @endcan
+
+                        @can('booklets.manage_templates')
+                            <flux:sidebar.item icon="swatch" icon:class="text-indigo-500 dark:text-indigo-400"
+                                :href="route('cms.booklets.templates')" :current="request()->routeIs('cms.booklets.templates')"
+                                wire:navigate>
+                                {{ __('Booklet Templates') }}
+                            </flux:sidebar.item>
+                        @endcan
+
+                        @can('booklets.view')
+                            <flux:sidebar.item icon="clipboard-document-list" icon:class="text-teal-500 dark:text-teal-400"
+                                :href="route('cms.booklets.attendance')" :current="request()->routeIs('cms.booklets.attendance')"
+                                wire:navigate>
+                                {{ __('Attendance Sheets') }}
+                            </flux:sidebar.item>
+
+                            <flux:sidebar.item icon="qr-code" icon:class="text-amber-500 dark:text-amber-400"
+                                :href="route('cms.booklets.serials')" :current="request()->routeIs('cms.booklets.serials')"
+                                wire:navigate>
+                                {{ __('Serial Registry') }}
+                            </flux:sidebar.item>
+                        @endcan
+                    </flux:sidebar.group>
+                @endcanany
+            @endif
         </flux:sidebar.nav>
 
         <div class="hidden lg:block shrink-0 border-t border-zinc-200/70 pt-2 dark:border-zinc-800">

@@ -22,7 +22,7 @@ if (config('app.enable_landing_page', false)) {
 }
 
 // Public On-Premise Staff Lecture QR Check-In (Vue)
-Route::view('/attendance/scan/{token}', 'frontend.app')->name('staff-attendance.scan');
+Route::view('/attendance/scan/{token}', 'frontend.app')->name('staff-attendance.scan')->middleware('module:attendance');
 
 // Paystack Webhook, Return & Cancel
 Route::post('paystack/webhook', [PaystackController::class, 'handleWebhook'])->name('paystack.webhook');
@@ -132,24 +132,26 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::livewire('timetables/print', 'pages::cms.timetables.print-timetable')->name('cms.timetables.print');
 
     // Attendance
-    Route::middleware('can:attendance.take')->group(function () {
-        Route::livewire('attendance/take', 'pages::cms.attendance.take')->name('cms.attendance.take');
-    });
-    Route::middleware('can:attendance.view_history')->group(function () {
-        Route::livewire('attendance/history', 'pages::cms.attendance.history')->name('cms.attendance.history');
-    });
-    Route::middleware('can:attendance.manage')->group(function () {
-        Route::livewire('attendance/manage', 'pages::cms.attendance.manage')->name('cms.attendance.manage');
-    });
-    Route::middleware('can:attendance.view_own')->group(function () {
-        Route::livewire('attendance/my-participation', 'pages::cms.attendance.student-view')->name('cms.attendance.participation');
-    });
-    Route::middleware('can:staff_attendance.view_own')->group(function () {
-        Route::livewire('attendance/staff/history', 'pages::cms.attendance.staff-history')->name('cms.staff-attendance.history');
-    });
-    Route::middleware('can:staff_attendance.manage')->group(function () {
-        Route::livewire('attendance/staff/manage', 'pages::cms.attendance.staff-manage')->name('cms.staff-attendance.manage');
-        Route::livewire('attendance/staff/qr/{point}/print', 'pages::cms.attendance.qr-poster')->name('cms.staff-attendance.qr-poster');
+    Route::middleware('module:attendance')->group(function () {
+        Route::middleware('can:attendance.take')->group(function () {
+            Route::livewire('attendance/take', 'pages::cms.attendance.take')->name('cms.attendance.take');
+        });
+        Route::middleware('can:attendance.view_history')->group(function () {
+            Route::livewire('attendance/history', 'pages::cms.attendance.history')->name('cms.attendance.history');
+        });
+        Route::middleware('can:attendance.manage')->group(function () {
+            Route::livewire('attendance/manage', 'pages::cms.attendance.manage')->name('cms.attendance.manage');
+        });
+        Route::middleware('can:attendance.view_own')->group(function () {
+            Route::livewire('attendance/my-participation', 'pages::cms.attendance.student-view')->name('cms.attendance.participation');
+        });
+        Route::middleware('can:staff_attendance.view_own')->group(function () {
+            Route::livewire('attendance/staff/history', 'pages::cms.attendance.staff-history')->name('cms.staff-attendance.history');
+        });
+        Route::middleware('can:staff_attendance.manage')->group(function () {
+            Route::livewire('attendance/staff/manage', 'pages::cms.attendance.staff-manage')->name('cms.staff-attendance.manage');
+            Route::livewire('attendance/staff/qr/{point}/print', 'pages::cms.attendance.qr-poster')->name('cms.staff-attendance.qr-poster');
+        });
     });
 
     // Academic Sessions
@@ -189,7 +191,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     // Lecturer Attendance Payments
-    Route::middleware('can:attendance_payments.process')->group(function () {
+    Route::middleware(['module:attendance', 'can:attendance_payments.process'])->group(function () {
         Route::livewire('finance/attendance-payments', 'pages::cms.attendance.manage-payments')->name('cms.attendance.payments');
     });
     // ID Card Management
@@ -201,7 +203,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     // Student Placements Module
-    Route::prefix('placements')->name('cms.placements.')->group(function () {
+    Route::prefix('placements')->name('cms.placements.')->middleware('module:placements')->group(function () {
         // Shared Print Route
         Route::livewire('/documents/print/{doc}', 'pages::cms.placements.print')->name('print')->where('doc', '.*');
 
@@ -225,7 +227,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     // Academic Projects Module
-    Route::prefix('projects')->name('cms.projects.')->group(function () {
+    Route::prefix('projects')->name('cms.projects.')->middleware('module:academic_projects')->group(function () {
         // Coordinator / Admin Management
         Route::livewire('/', 'admin.projects.manage')->name('index')->middleware('can:projects.view');
         Route::livewire('/sessions', 'admin.projects.sessions')->name('sessions')->middleware('can:projects.manage_sessions');
@@ -245,7 +247,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     // CBT Examinations
-    Route::prefix('cbt')->name('cms.cbt.')->group(function () {
+    Route::prefix('cbt')->name('cms.cbt.')->middleware('module:cbt_exams')->group(function () {
         Route::livewire('exams', 'pages::cms.cbt.exams')->name('exams')->middleware('can:cbt_exams.view');
         Route::livewire('pin-access', 'pages::cms.cbt.pin-access')->name('pin-access')->middleware('can:cbt_exams.view');
         Route::livewire('questions', 'pages::cms.cbt.questions')->name('questions')->middleware('can:cbt_questions.view');
@@ -275,7 +277,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     // Inventory Management
-    Route::prefix('inventory')->name('cms.inventory.')->group(function () {
+    Route::prefix('inventory')->name('cms.inventory.')->middleware('module:inventory')->group(function () {
         Route::livewire('/', 'pages::cms.inventory.index')->name('index')->middleware('can:inventory.view');
         Route::livewire('/catalogue', 'pages::cms.inventory.catalogue')->name('catalogue')->middleware('can:inventory_items.view');
         Route::livewire('/locations', 'pages::cms.inventory.locations')->name('locations')->middleware('can:inventory_locations.view');
@@ -285,7 +287,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     // Payroll Management
-    Route::prefix('payroll')->name('cms.payroll.')->group(function () {
+    Route::prefix('payroll')->name('cms.payroll.')->middleware('module:payroll')->group(function () {
         Route::livewire('/', 'pages::cms.payroll.index')->name('index')->middleware('can:payroll.view');
         Route::livewire('/settings', 'pages::cms.payroll.settings')->name('settings')->middleware('can:payroll.manage');
         Route::livewire('/staff', 'pages::cms.payroll.staff')->name('staff')->middleware('can:payroll.manage');
@@ -295,6 +297,16 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::livewire('/runs/{run}/department-sheet', 'pages::cms.payroll.department-sheet')->name('department-sheet')->middleware('can:payroll.reports');
         Route::livewire('/payslips', 'pages::cms.payroll.payslip')->name('my-payslips')->middleware('can:payroll.view_own_payslip');
         Route::livewire('/payslip/{item}', 'pages::cms.payroll.payslip')->name('payslip');
+    });
+
+    // Examination Booklets Module
+    Route::prefix('booklets')->name('cms.booklets.')->middleware('module:booklets')->group(function () {
+        Route::livewire('/', 'pages::cms.booklets.index')->name('index')->middleware('can:booklets.view');
+        Route::livewire('/templates', 'pages::cms.booklets.templates')->name('templates')->middleware('can:booklets.manage_templates');
+        Route::livewire('/attendance', 'pages::cms.booklets.attendance')->name('attendance')->middleware('can:booklets.view');
+        Route::livewire('/serials', 'pages::cms.booklets.serials')->name('serials')->middleware('can:booklets.view');
+        Route::livewire('/batches/{batch}/print', 'pages::cms.booklets.print')->name('print')->middleware('can:booklets.view');
+        Route::livewire('/attendance/print', 'pages::cms.booklets.print-attendance')->name('print-attendance')->middleware('can:booklets.view');
     });
 });
 

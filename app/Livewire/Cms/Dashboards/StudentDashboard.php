@@ -62,12 +62,12 @@ class StudentDashboard extends Component
             'failed_count' => $failedCount,
             'pass_rate' => $passRate,
             'profile_completion' => $student?->completion_percentage ?? 0,
-            'overall_attendance' => $student?->getAttendancePercentage() ?? 0,
+            'overall_attendance' => (config('modules.attendance') && $student) ? ($student->getAttendancePercentage() ?? 0) : 0,
             'today_timetable_count' => $todayTimetableCount,
             'hasCaAddon' => $hasCaAddon,
             'coins_balance' => $coinsBalance,
-            'active_placement' => $student ? StudentPlacement::where('student_id', $student->id)->latest('id')->first() : null,
-            'active_project' => $student ? StudentProject::where('student_id', $student->id)->latest('id')->first() : null,
+            'active_placement' => (config('modules.placements') && $student) ? StudentPlacement::where('student_id', $student->id)->latest('id')->first() : null,
+            'active_project' => (config('modules.academic_projects') && $student) ? StudentProject::where('student_id', $student->id)->latest('id')->first() : null,
             'latest_id_card_request' => IdCardRequest::where('user_id', $user->id)->latest('id')->first(),
         ];
 

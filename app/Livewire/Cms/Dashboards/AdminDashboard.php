@@ -59,7 +59,7 @@ class AdminDashboard extends Component
         }
         $registrationVelocity = $studentsCount > 0 ? round(($registeredStudentIdsCount / $studentsCount) * 100, 1) : 0;
 
-        $hasInventoryAddon = $user->can('inventory.view');
+        $hasInventoryAddon = config('modules.inventory') && $user->can('inventory.view');
         $inventoryLocationsCount = 0;
         $inventoryLowStockCount = 0;
 
@@ -77,7 +77,7 @@ class AdminDashboard extends Component
                 ->count();
         }
 
-        $hasPayrollAddon = $user->can('payroll.view');
+        $hasPayrollAddon = config('modules.payroll') && $user->can('payroll.view');
         $latestPayrollRun = null;
         $pendingPayrollRunsCount = 0;
 
@@ -117,15 +117,21 @@ class AdminDashboard extends Component
             'pending_applicants_count' => Applicant::when($instId, fn ($q) => $q->where('institution_id', $instId))
                 ->where('admission_status', 'pending')
                 ->count(),
-            'pending_cbt_reviews_count' => CbtResultStaging::where('status', 'pending')
-                ->when($instId, fn ($q) => $q->whereHas('exam', fn ($eq) => $eq->where('institution_id', $instId)))
-                ->count(),
-            'active_placements_count' => StudentPlacement::where('status', 'active')
-                ->when($instId, fn ($q) => $q->whereHas('student', fn ($sq) => $sq->where('institution_id', $instId)))
-                ->count(),
-            'active_projects_count' => StudentProject::when($instId, fn ($q) => $q->where('institution_id', $instId))
-                ->whereNotIn('overall_status', ['completed', 'archived'])
-                ->count(),
+            'pending_cbt_reviews_count' => config('modules.cbt_exams')
+                ? CbtResultStaging::where('status', 'pending')
+                    ->when($instId, fn ($q) => $q->whereHas('exam', fn ($eq) => $eq->where('institution_id', $instId)))
+                    ->count()
+                : 0,
+            'active_placements_count' => config('modules.placements')
+                ? StudentPlacement::where('status', 'active')
+                    ->when($instId, fn ($q) => $q->whereHas('student', fn ($sq) => $sq->where('institution_id', $instId)))
+                    ->count()
+                : 0,
+            'active_projects_count' => config('modules.academic_projects')
+                ? StudentProject::when($instId, fn ($q) => $q->where('institution_id', $instId))
+                    ->whereNotIn('overall_status', ['completed', 'archived'])
+                    ->count()
+                : 0,
             'hasInventoryAddon' => $hasInventoryAddon,
             'inventory_locations_count' => $inventoryLocationsCount,
             'inventory_low_stock_count' => $inventoryLowStockCount,

@@ -29,5 +29,12 @@
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
+        <env name="MODULE_PLACEMENTS" value="true"/>
+        <env name="MODULE_ACADEMIC_PROJECTS" value="true"/>
+        <env name="MODULE_CBT_EXAMS" value="true"/>
+        <env name="MODULE_ATTENDANCE" value="true"/>
+        <env name="MODULE_INVENTORY" value="true"/>
+        <env name="MODULE_PAYROLL" value="true"/>
+        <env name="MODULE_BOOKLETS" value="true"/>
     </php>
 </phpunit>

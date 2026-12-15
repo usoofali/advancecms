@@ -230,18 +230,22 @@
                         <div class="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">{{ __('Failed Courses') }}</div>
                         <div class="mt-1 text-base font-bold text-zinc-900 dark:text-white">{{ number_format($failed_results_count) }}</div>
                     </div>
-                    <div class="rounded-xl bg-zinc-50 p-3 dark:bg-zinc-800/60">
-                        <div class="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">{{ __('Placements') }}</div>
-                        <div class="mt-1 text-base font-bold text-zinc-900 dark:text-white">{{ number_format($active_placements_count) }}</div>
-                    </div>
-                    <div class="rounded-xl bg-zinc-50 p-3 dark:bg-zinc-800/60">
-                        <div class="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">{{ __('Projects') }}</div>
-                        <div class="mt-1 text-base font-bold text-zinc-900 dark:text-white">{{ number_format($active_projects_count) }}</div>
-                    </div>
+                    @if (config('modules.placements'))
+                        <div class="rounded-xl bg-zinc-50 p-3 dark:bg-zinc-800/60">
+                            <div class="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">{{ __('Placements') }}</div>
+                            <div class="mt-1 text-base font-bold text-zinc-900 dark:text-white">{{ number_format($active_placements_count) }}</div>
+                        </div>
+                    @endif
+                    @if (config('modules.academic_projects'))
+                        <div class="rounded-xl bg-zinc-50 p-3 dark:bg-zinc-800/60">
+                            <div class="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">{{ __('Projects') }}</div>
+                            <div class="mt-1 text-base font-bold text-zinc-900 dark:text-white">{{ number_format($active_projects_count) }}</div>
+                        </div>
+                    @endif
                 </div>
             </div>
 
-            @if ($pending_cbt_reviews_count > 0)
+            @if (config('modules.cbt_exams') && $pending_cbt_reviews_count > 0)
                 <div class="mt-5 flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 dark:border-amber-800/60 dark:bg-amber-950/30">
                     <span class="text-xs font-medium text-amber-800 dark:text-amber-300">
                         {{ __(':count CBT result(s) awaiting review', ['count' => $pending_cbt_reviews_count]) }}
@@ -446,19 +450,19 @@
                     </a>
                 @endcan
 
-                @can('placements.view')
+                @if (config('modules.placements') && auth()->user()->can('placements.view'))
                     <a href="{{ route('cms.placements.index') }}" wire:navigate class="flex items-center gap-3 rounded-xl border border-zinc-200 p-3 transition hover:border-teal-300 hover:bg-teal-50/40 dark:border-zinc-800 dark:hover:border-teal-700 dark:hover:bg-teal-950/20">
                         <flux:icon.briefcase class="size-5 shrink-0 text-teal-600 dark:text-teal-400" />
                         <span class="truncate text-sm font-medium text-zinc-800 dark:text-zinc-200">{{ __('Placements') }}</span>
                     </a>
-                @endcan
+                @endif
 
-                @can('projects.view')
+                @if (config('modules.academic_projects') && auth()->user()->can('projects.view'))
                     <a href="{{ route('cms.projects.index') }}" wire:navigate class="flex items-center gap-3 rounded-xl border border-zinc-200 p-3 transition hover:border-purple-300 hover:bg-purple-50/40 dark:border-zinc-800 dark:hover:border-purple-700 dark:hover:bg-purple-950/20">
                         <flux:icon.folder-open class="size-5 shrink-0 text-purple-600 dark:text-purple-400" />
                         <span class="truncate text-sm font-medium text-zinc-800 dark:text-zinc-200">{{ __('Projects') }}</span>
                     </a>
-                @endcan
+                @endif
 
                 @if ($hasInventoryAddon && auth()->user()->can('inventory.view'))
                     <a href="{{ route('cms.inventory.index') }}" wire:navigate class="flex items-center gap-3 rounded-xl border border-zinc-200 p-3 transition hover:border-cyan-300 hover:bg-cyan-50/40 dark:border-zinc-800 dark:hover:border-cyan-700 dark:hover:bg-cyan-950/20">

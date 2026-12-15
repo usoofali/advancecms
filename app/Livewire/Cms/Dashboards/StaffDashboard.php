@@ -98,7 +98,7 @@ class StaffDashboard extends Component
         }
 
         // Inventory stats
-        $hasInventoryAddon = $user->can('inventory.view');
+        $hasInventoryAddon = config('modules.inventory') && $user->can('inventory.view');
         $inventoryLocationsCount = 0;
         $inventoryLowStockCount = 0;
         if ($hasInventoryAddon) {
@@ -116,7 +116,7 @@ class StaffDashboard extends Component
         }
 
         // Payroll stats
-        $hasPayrollAddon = $user->can('payroll.view');
+        $hasPayrollAddon = config('modules.payroll') && $user->can('payroll.view');
         $latestPayrollRun = null;
         if ($hasPayrollAddon) {
             $latestPayrollRun = PayrollRun::where('institution_id', $instId)
@@ -127,7 +127,7 @@ class StaffDashboard extends Component
         }
 
         $latestPayslip = null;
-        $canViewOwnPayslip = $staff && $user->can('payroll.view_own_payslip');
+        $canViewOwnPayslip = config('modules.payroll') && $staff && $user->can('payroll.view_own_payslip');
         if ($canViewOwnPayslip) {
             $latestPayslip = PayrollItem::with('run')
                 ->where('staff_id', $staff->id)
@@ -140,14 +140,14 @@ class StaffDashboard extends Component
             ? Applicant::where('institution_id', $instId)->where('admission_status', 'pending')->count()
             : 0;
 
-        $hasExamAddon = $user->can('cbt_results.view');
+        $hasExamAddon = config('modules.cbt_exams') && $user->can('cbt_results.view');
         $pendingCbtReviewsCount = $hasExamAddon
             ? CbtResultStaging::where('status', 'pending')
                 ->whereHas('exam', fn ($q) => $q->where('institution_id', $instId))
                 ->count()
             : 0;
 
-        $supervisedProjectsCount = ($staff && $user->can('projects.supervise'))
+        $supervisedProjectsCount = (config('modules.academic_projects') && $staff && $user->can('projects.supervise'))
             ? StudentProject::where('supervisor_id', $staff->id)
                 ->whereNotIn('overall_status', ['completed', 'archived'])
                 ->count()

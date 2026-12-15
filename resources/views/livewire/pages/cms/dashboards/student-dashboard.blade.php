@@ -45,7 +45,7 @@
     </div>
 
     {{-- Top 4 KPI Cards --}}
-    <div class="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+    <div class="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-{{ config('modules.attendance') ? '4' : '3' }}">
         <div class="rounded-xl border border-zinc-200 bg-white p-4 shadow-xs dark:border-zinc-700/80 dark:bg-zinc-900">
             <div class="flex items-center justify-between">
                 <span class="text-xs font-medium text-zinc-500 dark:text-zinc-400">{{ __('Current CGPA') }}</span>
@@ -85,18 +85,20 @@
             <div class="mt-2 text-2xl font-bold text-zinc-900 dark:text-white">{{ number_format($registered_courses_count) }}</div>
         </div>
 
-        <div class="rounded-xl border border-zinc-200 bg-white p-4 shadow-xs dark:border-zinc-700/80 dark:bg-zinc-900">
-            <div class="flex items-center justify-between">
-                <span class="text-xs font-medium text-zinc-500 dark:text-zinc-400">{{ __('Attendance') }}</span>
-                <div class="rounded-lg bg-sky-50 p-1.5 text-sky-600 dark:bg-sky-950/60 dark:text-sky-400">
-                    <flux:icon.clock class="size-4" />
+        @if (config('modules.attendance'))
+            <div class="rounded-xl border border-zinc-200 bg-white p-4 shadow-xs dark:border-zinc-700/80 dark:bg-zinc-900">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-medium text-zinc-500 dark:text-zinc-400">{{ __('Attendance') }}</span>
+                    <div class="rounded-lg bg-sky-50 p-1.5 text-sky-600 dark:bg-sky-950/60 dark:text-sky-400">
+                        <flux:icon.clock class="size-4" />
+                    </div>
+                </div>
+                <div class="mt-2 flex items-baseline gap-2">
+                    <span class="text-2xl font-bold text-zinc-900 dark:text-white">{{ number_format((float) $overall_attendance, 1) }}%</span>
+                    <span class="text-xs text-zinc-500 dark:text-zinc-400">{{ $today_timetable_count }} {{ __('today') }}</span>
                 </div>
             </div>
-            <div class="mt-2 flex items-baseline gap-2">
-                <span class="text-2xl font-bold text-zinc-900 dark:text-white">{{ number_format((float) $overall_attendance, 1) }}%</span>
-                <span class="text-xs text-zinc-500 dark:text-zinc-400">{{ $today_timetable_count }} {{ __('today') }}</span>
-            </div>
-        </div>
+        @endif
     </div>
 
     {{-- Financial Pulse & Academic Performance --}}
@@ -211,9 +213,11 @@
                 <flux:button href="{{ route('cms.timetables.my-timetable') }}" wire:navigate variant="filled" size="sm" class="flex-1">
                     {{ __('My Timetable') }}
                 </flux:button>
-                <flux:button href="{{ route('cms.attendance.participation') }}" wire:navigate variant="ghost" size="sm">
-                    {{ __('Attendance') }}
-                </flux:button>
+                @if (config('modules.attendance'))
+                    <flux:button href="{{ route('cms.attendance.participation') }}" wire:navigate variant="ghost" size="sm">
+                        {{ __('Attendance') }}
+                    </flux:button>
+                @endif
             </div>
         </flux:card>
 
@@ -237,22 +241,22 @@
                             <flux:badge size="sm" color="amber">{{ number_format($coins_balance) }} {{ __('coins') }}</flux:badge>
                         </a>
                     @endif
-                    @can('projects.view_personal')
+                    @if (config('modules.academic_projects') && auth()->user()->can('projects.view_personal'))
                         <a href="{{ route('cms.projects.student.index') }}" wire:navigate class="flex items-center justify-between rounded-lg bg-zinc-50 px-3 py-2 text-sm text-zinc-700 transition hover:bg-zinc-100 dark:bg-zinc-800/60 dark:text-zinc-200 dark:hover:bg-zinc-800">
                             <span>{{ __('Academic Project') }}</span>
                             <flux:badge size="sm" color="{{ $active_project ? 'indigo' : 'zinc' }}">
                                 {{ $active_project ? ucfirst(str_replace('_', ' ', $active_project->overall_status)) : __('None') }}
                             </flux:badge>
                         </a>
-                    @endcan
-                    @can('placements.view_personal')
+                    @endif
+                    @if (config('modules.placements') && auth()->user()->can('placements.view_personal'))
                         <a href="{{ route('cms.placements.student.index') }}" wire:navigate class="flex items-center justify-between rounded-lg bg-zinc-50 px-3 py-2 text-sm text-zinc-700 transition hover:bg-zinc-100 dark:bg-zinc-800/60 dark:text-zinc-200 dark:hover:bg-zinc-800">
                             <span>{{ __('Industrial Placement') }}</span>
                             <flux:badge size="sm" color="{{ $active_placement ? 'emerald' : 'zinc' }}">
                                 {{ $active_placement ? ucfirst($active_placement->status) : __('None') }}
                             </flux:badge>
                         </a>
-                    @endcan
+                    @endif
                 </div>
             </div>
         </flux:card>

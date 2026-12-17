@@ -23,7 +23,7 @@ new #[Layout('layouts.app')] #[Title('CBT PIN Access Control')] class extends Co
 
     public function mount(): void
     {
-        Gate::authorize('cbt_exams.view');
+        Gate::authorize('cbt_pin_access.manage');
 
         $user = auth()->user();
         if ($user->institution_id) {
@@ -67,7 +67,7 @@ new #[Layout('layouts.app')] #[Title('CBT PIN Access Control')] class extends Co
 
     public function toggleGlobalUnlock(): void
     {
-        Gate::authorize('cbt_exams.view');
+        Gate::authorize('cbt_pin_access.manage');
         $instId = $this->resolveInstitutionId();
         if (! $instId || ! $this->session_id || ! $this->semester_id) {
             return;
@@ -99,7 +99,7 @@ new #[Layout('layouts.app')] #[Title('CBT PIN Access Control')] class extends Co
 
     public function toggleProgramUnlock(int $programId): void
     {
-        Gate::authorize('cbt_exams.view');
+        Gate::authorize('cbt_pin_access.manage');
         $instId = $this->resolveInstitutionId();
         if (! $instId || ! $this->session_id || ! $this->semester_id) {
             return;
@@ -131,7 +131,7 @@ new #[Layout('layouts.app')] #[Title('CBT PIN Access Control')] class extends Co
 
     public function setAllProgramsStatus(bool $unlocked): void
     {
-        Gate::authorize('cbt_exams.view');
+        Gate::authorize('cbt_pin_access.manage');
         $instId = $this->resolveInstitutionId();
         if (! $instId || ! $this->session_id || ! $this->semester_id) {
             return;

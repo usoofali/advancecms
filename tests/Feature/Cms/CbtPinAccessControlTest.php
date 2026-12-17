@@ -4,6 +4,7 @@ use App\Models\AcademicSession;
 use App\Models\CbtPinAccessControl;
 use App\Models\Department;
 use App\Models\Institution;
+use App\Models\Permission;
 use App\Models\Program;
 use App\Models\Role;
 use App\Models\Semester;
@@ -123,4 +124,38 @@ it('renders cbt pin access control for super admin without institution_id', func
         ->get(route('cms.cbt.pin-access'))
         ->assertSuccessful()
         ->assertSee('Central College');
+});
+
+test('pin access control requires its own independent cbt_pin_access.manage permission', function (): void {
+    $institution = Institution::factory()->create();
+    $session = AcademicSession::factory()->create(['status' => 'active']);
+    Semester::factory()->create(['academic_session_id' => $session->id]);
+
+    $lecturer = User::factory()
+        ->for($institution)
+        ->withRole('Lecturer')
+        ->create();
+
+    $this->actingAs($lecturer)
+        ->get(route('cms.cbt.pin-access'))
+        ->assertForbidden();
+
+    $pinOnlyRole = Role::create([
+        'role_name' => 'PIN Controller',
+        'description' => 'Only manages CBT PIN access',
+    ]);
+    $pinPermission = Permission::where('permission_name', 'cbt_pin_access.manage')->firstOrFail();
+    $pinOnlyRole->permissions()->sync([$pinPermission->permission_id]);
+
+    $pinUser = User::factory()->for($institution)->create();
+    $pinUser->roles()->sync([$pinOnlyRole->role_id]);
+
+    $this->actingAs($pinUser)
+        ->get(route('cms.cbt.pin-access'))
+        ->assertSuccessful()
+        ->assertSee('PIN Access Control');
+
+    $this->actingAs($pinUser)
+        ->get(route('cms.cbt.exams'))
+        ->assertForbidden();
 });

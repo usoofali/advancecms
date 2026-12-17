@@ -389,13 +389,16 @@
             @endif
 
             @if (config('modules.cbt_exams'))
-                @canany(['cbt_exams.view', 'cbt_questions.view', 'cbt_sync.view', 'cbt_results.view'])
+                @canany(['cbt_exams.view', 'cbt_pin_access.manage', 'cbt_questions.view', 'cbt_sync.view', 'cbt_results.view'])
                     <flux:sidebar.group :heading="__('CBT Exams')" class="grid" expandable expanded="false">
                     @can('cbt_exams.view')
                         <flux:sidebar.item icon="clipboard-document-list" icon:class="text-rose-500 dark:text-rose-400"
                             :href="route('cms.cbt.exams')" :current="request()->routeIs('cms.cbt.exams*')" wire:navigate>
                             {{ __('Manage Exams') }}
                         </flux:sidebar.item>
+                    @endcan
+
+                    @can('cbt_pin_access.manage')
                         <flux:sidebar.item icon="key" icon:class="text-amber-500 dark:text-amber-400"
                             :href="route('cms.cbt.pin-access')" :current="request()->routeIs('cms.cbt.pin-access*')"
                             wire:navigate>

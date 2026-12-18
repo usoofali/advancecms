@@ -24,6 +24,7 @@ new #[Layout('layouts.app')] #[Title('CBT Questions Bank')] class extends Compon
     public bool $showModal = false;
     public bool $showImportModal = false;
     public bool $showDeleteModal = false;
+    public bool $showPurgeModal = false;
     public $questionToDelete = null;
     public $editingId = null;
 
@@ -112,6 +113,27 @@ new #[Layout('layouts.app')] #[Title('CBT Questions Bank')] class extends Compon
         }
 
         return null;
+    }
+
+    /**
+     * Convert CSV correct answer column (1-4 or A-D, case-insensitive) into a 0-based option index.
+     */
+    private function normalizeCorrectIndex(mixed $rawValue): int
+    {
+        $normalized = strtoupper(rtrim(trim((string) $rawValue), '.)'));
+
+        $letterMap = [
+            'A' => 1,
+            'B' => 2,
+            'C' => 3,
+            'D' => 4,
+        ];
+
+        if (isset($letterMap[$normalized])) {
+            return $letterMap[$normalized] - 1;
+        }
+
+        return ((int) $normalized) - 1;
     }
 
     public function addOption(): void
@@ -295,7 +317,7 @@ new #[Layout('layouts.app')] #[Title('CBT Questions Bank')] class extends Compon
 
                 $qText = $row[0];
                 $opts = [$row[1], $row[2], $row[3], $row[4]];
-                $correctIdx = (int) $row[5] - 1;
+                $correctIdx = $this->normalizeCorrectIndex($row[5]);
 
                 $question = CbtQuestion::create([
                     'uuid' => (string) Str::uuid(),
@@ -574,6 +596,66 @@ new #[Layout('layouts.app')] #[Title('CBT Questions Bank')] class extends Compon
         ]);
     }
 
+    public function confirmPurgeAll(): void
+    {
+        Gate::authorize('cbt_questions.delete');
+
+        if (! $this->selectedExamId) {
+            return;
+        }
+
+        $exam = CbtExam::findOrFail($this->selectedExamId);
+        $denial = $this->authorizeExamAccess($exam);
+        if ($denial !== null) {
+            abort(403, $denial);
+        }
+
+        $this->showPurgeModal = true;
+    }
+
+    public function purgeAllQuestions(): void
+    {
+        Gate::authorize('cbt_questions.delete');
+
+        if (! $this->selectedExamId) {
+            return;
+        }
+
+        $exam = CbtExam::findOrFail($this->selectedExamId);
+        $denial = $this->authorizeExamAccess($exam);
+        if ($denial !== null) {
+            abort(403, $denial);
+        }
+
+        $deletedCount = 0;
+
+        DB::transaction(function () use ($exam, &$deletedCount): void {
+            $questionIds = CbtQuestion::where('cbt_exam_id', $exam->id)->pluck('id');
+            $deletedCount = $questionIds->count();
+
+            if ($deletedCount > 0) {
+                CbtOption::whereIn('cbt_question_id', $questionIds)->delete();
+                CbtQuestion::whereIn('id', $questionIds)->delete();
+            }
+        });
+
+        ActivityLogger::log(
+            action: 'deleted',
+            module: 'CBT',
+            description: "Purged all {$deletedCount} CBT question(s) from exam: {$exam->title}",
+            subject: $exam,
+            subjectLabel: $exam->title
+        );
+
+        $this->showPurgeModal = false;
+        $this->resetPage();
+
+        $this->dispatch('notify', [
+            'type' => 'success',
+            'message' => "Deleted all {$deletedCount} question(s) from this examination.",
+        ]);
+    }
+
     public function with(): array
     {
         $instId = auth()->user()->institution_id;
@@ -654,6 +736,11 @@ new #[Layout('layouts.app')] #[Title('CBT Questions Bank')] class extends Compon
                 @canany(['cbt_questions.export', 'cbt_questions.view'])
                     <flux:button icon="arrow-down-tray" variant="subtle" wire:click="exportCsv" class="flex-1 sm:flex-none">{{ __('Export CSV') }}</flux:button>
                 @endcanany
+                @can('cbt_questions.delete')
+                    @if($stats['total_added'] > 0)
+                        <flux:button icon="trash" variant="danger" wire:click="confirmPurgeAll" class="flex-1 sm:flex-none">{{ __('Delete All') }}</flux:button>
+                    @endif
+                @endcan
                 @can('cbt_questions.create')
                     <flux:button variant="primary" icon="plus" wire:click="$set('showModal', true)" :disabled="$stats['is_ready']" class="flex-1 sm:flex-none">{{ __('New Question') }}</flux:button>
                 @endcan
@@ -869,7 +956,7 @@ new #[Layout('layouts.app')] #[Title('CBT Questions Bank')] class extends Compon
                 <ul class="text-xs text-zinc-500 space-y-1 list-disc pl-4">
                     <li>{{ __('Column 1: Question Text') }}</li>
                     <li>{{ __('Column 2-5: Option 1, 2, 3, 4') }}</li>
-                    <li>{{ __('Column 6: Correct Index (1, 2, 3, or 4)') }}</li>
+                    <li>{{ __('Column 6: Correct Answer (1, 2, 3, 4 or A, B, C, D)') }}</li>
                 </ul>
             </div>
 
@@ -898,6 +985,27 @@ new #[Layout('layouts.app')] #[Title('CBT Questions Bank')] class extends Compon
                     <flux:button variant="ghost">{{ __('Cancel') }}</flux:button>
                 </flux:modal.close>
                 <flux:button variant="danger" wire:click="delete">{{ __('Delete Question') }}</flux:button>
+            </div>
+        </div>
+    </flux:modal>
+
+    {{-- Purge All Questions Modal --}}
+    <flux:modal wire:model="showPurgeModal" class="md:w-96">
+        <div class="space-y-6">
+            <div>
+                <flux:heading size="lg">{{ __('Delete All Questions') }}</flux:heading>
+                <flux:subheading>
+                    <p class="mt-1">
+                        {{ __('Are you sure you want to permanently delete all :count question(s) in this examination? This action cannot be undone.', ['count' => $stats['total_added']]) }}
+                    </p>
+                </flux:subheading>
+            </div>
+
+            <div class="flex justify-end gap-2">
+                <flux:modal.close>
+                    <flux:button variant="ghost">{{ __('Cancel') }}</flux:button>
+                </flux:modal.close>
+                <flux:button variant="danger" wire:click="purgeAllQuestions">{{ __('Delete All Questions') }}</flux:button>
             </div>
         </div>
     </flux:modal>

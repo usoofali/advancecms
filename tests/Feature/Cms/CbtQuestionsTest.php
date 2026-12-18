@@ -287,3 +287,148 @@ it('prevents adding or importing more questions than the exam total_questions li
     expect($firstQuestion->fresh()->question_text)->toBe('Updated Q1');
     expect($exam->questions()->count())->toBe(2);
 });
+
+it('converts letter answers A, B, C, D to 1, 2, 3, 4 when importing questions from CSV', function (): void {
+    $institution = Institution::factory()->create();
+    $department = Department::factory()->for($institution)->create();
+    $program = Program::factory()->create([
+        'department_id' => $department->id,
+        'institution_id' => $institution->id,
+    ]);
+    $session = AcademicSession::factory()->create();
+    $semester = Semester::factory()->create([
+        'academic_session_id' => $session->id,
+        'name' => 'first',
+    ]);
+    $course = Course::factory()->create([
+        'institution_id' => $institution->id,
+        'department_id' => $department->id,
+        'program_id' => $program->id,
+        'level' => 100,
+        'semester' => 1,
+    ]);
+
+    $exam = CbtExam::create([
+        'uuid' => (string) Str::uuid(),
+        'institution_id' => $institution->id,
+        'course_id' => $course->id,
+        'academic_session_id' => $session->id,
+        'semester_id' => $semester->id,
+        'title' => 'Letter Answer Import Exam',
+        'duration_minutes' => 30,
+        'total_questions' => 10,
+        'pass_mark' => 40.00,
+        'status' => 'draft',
+    ]);
+
+    $user = User::factory()
+        ->for($institution)
+        ->withRole('Super Admin')
+        ->create();
+
+    $this->actingAs($user);
+
+    $csvContent = "Question Text,Opt1,Opt2,Opt3,Opt4,Correct Answer\n".
+        "Q-A,First,Second,Third,Fourth,A\n".
+        "Q-b,First,Second,Third,Fourth, b \n".
+        "Q-C,First,Second,Third,Fourth,C.\n".
+        "Q-d,First,Second,Third,Fourth,d\n".
+        "Q-2,First,Second,Third,Fourth,2\n";
+
+    $file = UploadedFile::fake()->createWithContent('letters.csv', $csvContent);
+
+    Livewire::test('pages::cms.cbt.questions')
+        ->set('selectedExamId', $exam->id)
+        ->set('csvFile', $file)
+        ->call('importCsv')
+        ->assertHasNoErrors();
+
+    $questions = $exam->questions()->with('options')->orderBy('id')->get()->keyBy('question_text');
+
+    expect($questions->count())->toBe(5);
+    expect($questions['Q-A']->options->firstWhere('is_correct', true)?->option_text)->toBe('First');
+    expect($questions['Q-b']->options->firstWhere('is_correct', true)?->option_text)->toBe('Second');
+    expect($questions['Q-C']->options->firstWhere('is_correct', true)?->option_text)->toBe('Third');
+    expect($questions['Q-d']->options->firstWhere('is_correct', true)?->option_text)->toBe('Fourth');
+    expect($questions['Q-2']->options->firstWhere('is_correct', true)?->option_text)->toBe('Second');
+});
+
+it('can purge all questions for a selected exam without affecting other exams', function (): void {
+    $institution = Institution::factory()->create();
+    $department = Department::factory()->for($institution)->create();
+    $program = Program::factory()->create([
+        'department_id' => $department->id,
+        'institution_id' => $institution->id,
+    ]);
+    $session = AcademicSession::factory()->create();
+    $semester = Semester::factory()->create([
+        'academic_session_id' => $session->id,
+        'name' => 'first',
+    ]);
+    $course = Course::factory()->create([
+        'institution_id' => $institution->id,
+        'department_id' => $department->id,
+        'program_id' => $program->id,
+        'level' => 100,
+        'semester' => 1,
+    ]);
+
+    $exam = CbtExam::create([
+        'uuid' => (string) Str::uuid(),
+        'institution_id' => $institution->id,
+        'course_id' => $course->id,
+        'academic_session_id' => $session->id,
+        'semester_id' => $semester->id,
+        'title' => 'Exam To Purge',
+        'duration_minutes' => 30,
+        'total_questions' => 10,
+        'pass_mark' => 40.00,
+        'status' => 'draft',
+    ]);
+
+    $otherExam = CbtExam::create([
+        'uuid' => (string) Str::uuid(),
+        'institution_id' => $institution->id,
+        'course_id' => $course->id,
+        'academic_session_id' => $session->id,
+        'semester_id' => $semester->id,
+        'title' => 'Other Exam',
+        'duration_minutes' => 30,
+        'total_questions' => 10,
+        'pass_mark' => 40.00,
+        'status' => 'draft',
+    ]);
+
+    foreach ([$exam, $otherExam] as $targetExam) {
+        for ($i = 1; $i <= 3; $i++) {
+            $q = $targetExam->questions()->create([
+                'uuid' => (string) Str::uuid(),
+                'question_text' => "Question {$i}",
+                'type' => 'single',
+                'marks' => 1,
+            ]);
+            $q->options()->create([
+                'uuid' => (string) Str::uuid(),
+                'option_text' => 'Option 1',
+                'is_correct' => true,
+            ]);
+        }
+    }
+
+    $user = User::factory()
+        ->for($institution)
+        ->withRole('Institutional Admin')
+        ->create();
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::cms.cbt.questions')
+        ->set('selectedExamId', $exam->id)
+        ->call('confirmPurgeAll')
+        ->assertSet('showPurgeModal', true)
+        ->call('purgeAllQuestions')
+        ->assertSet('showPurgeModal', false);
+
+    expect($exam->questions()->count())->toBe(0);
+    expect($otherExam->questions()->count())->toBe(3);
+});

@@ -1,9 +1,15 @@
+@php
+    $seoService = app(\App\Services\SeoService::class);
+    $seo = $seoService->forRoute(request()->route()?->getName());
+    $spaSeoPages = $seoService->spaPagesMeta();
+@endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ config('app.name', 'Advance CMS') }}</title>
+    <title>{{ $seo['title'] }}</title>
+    @include('partials.seo-meta', ['seo' => $seo, 'includeSchema' => $seo['robots'] === 'index, follow'])
 
     <!-- Favicon -->
     <link rel="icon" href="{{ config('theme.favicon_ico') }}" sizes="any">
@@ -49,7 +55,7 @@
     </style>
 </head>
 <body class="antialiased bg-zinc-50 text-zinc-900 font-sans overflow-x-hidden">
-    <div id="public-website-app" data-app-name="{{ config('app.name', 'Advance CMS') }}">
+    <div id="public-website-app" data-app-name="{{ config('app.name', 'Advance CMS') }}" data-seo-pages='@json($spaSeoPages)'>
         <div class="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-zinc-50 dark:bg-zinc-950">
             <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-80 h-80 sm:w-96 sm:h-96 bg-accent/20 rounded-full blur-3xl pointer-events-none"></div>
             <div class="relative flex flex-col items-center p-8 sm:p-10 rounded-3xl bg-white/95 dark:bg-zinc-900/95 backdrop-blur-xl border border-zinc-200/80 dark:border-zinc-800 shadow-2xl max-w-sm w-full mx-4 space-y-6">

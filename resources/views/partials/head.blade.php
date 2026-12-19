@@ -1,10 +1,13 @@
+@php
+    $seo = app(\App\Services\SeoService::class)->forRoute(request()->route()?->getName(), $title ?? null);
+@endphp
+
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <meta name="login-url" content="{{ Route::has('login') ? route('login') : (Route::has('hub.login') ? route('hub.login') : url('/')) }}" />
 
-<title>
-    {{ filled($title ?? null) ? $title . ' - ' . config('app.name', 'Laravel') : config('app.name', 'Laravel') }}
-</title>
+<title>{{ $seo['title'] }}</title>
+@include('partials.seo-meta', ['seo' => $seo, 'includeSchema' => request()->routeIs('apply')])
 
 <link rel="icon" href="{{ config('theme.favicon_ico') }}" sizes="any">
 <link rel="icon" href="{{ config('theme.favicon_svg') }}" type="image/svg+xml">

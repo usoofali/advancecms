@@ -41,7 +41,34 @@ router.beforeEach((to, from, next) => {
     next();
 });
 
-router.afterEach(() => {
+let spaSeoPages = {};
+
+const syncDocumentSeo = (routeName) => {
+    const pageMeta = routeName ? spaSeoPages[routeName] : null;
+    if (!pageMeta) {
+        return;
+    }
+
+    if (pageMeta.title) {
+        document.title = pageMeta.title;
+        document.querySelector('meta[property="og:title"]')?.setAttribute('content', pageMeta.title);
+        document.querySelector('meta[name="twitter:title"]')?.setAttribute('content', pageMeta.title);
+    }
+
+    if (pageMeta.description) {
+        document.querySelector('meta[name="description"]')?.setAttribute('content', pageMeta.description);
+        document.querySelector('meta[property="og:description"]')?.setAttribute('content', pageMeta.description);
+        document.querySelector('meta[name="twitter:description"]')?.setAttribute('content', pageMeta.description);
+    }
+
+    if (pageMeta.url) {
+        document.querySelector('link[rel="canonical"]')?.setAttribute('href', pageMeta.url);
+        document.querySelector('meta[property="og:url"]')?.setAttribute('content', pageMeta.url);
+    }
+};
+
+router.afterEach((to) => {
+    syncDocumentSeo(to.name);
     setTimeout(() => {
         isNavigating.value = false;
     }, 200);
@@ -51,6 +78,13 @@ window.initPublicWebsiteApp = function() {
     const appElement = document.getElementById('public-website-app');
     if (appElement && !appElement.__vue_app_initialized) {
         appElement.__vue_app_initialized = true;
+        if (appElement.dataset.seoPages) {
+            try {
+                spaSeoPages = JSON.parse(appElement.dataset.seoPages);
+            } catch {
+                spaSeoPages = {};
+            }
+        }
         const app = createApp(App);
         app.provide('isNavigating', isNavigating);
         app.use(router);

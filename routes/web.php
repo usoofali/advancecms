@@ -5,9 +5,14 @@ use App\Http\Controllers\Cms\Student\CaAttemptSubmissionController;
 use App\Http\Controllers\Cms\Student\CaAttemptTimeExtensionController;
 use App\Http\Controllers\ExportFilteredResultsController;
 use App\Http\Controllers\PaystackController;
+use App\Http\Controllers\SeoController;
 use App\Livewire\Pages\Admissions\ApplicantPortal;
 use App\Livewire\Pages\Admissions\Apply;
 use Illuminate\Support\Facades\Route;
+
+// Dynamic SEO endpoints (domain-aware per deployment)
+Route::get('/sitemap.xml', [SeoController::class, 'sitemap'])->name('seo.sitemap');
+Route::get('/robots.txt', [SeoController::class, 'robots'])->name('seo.robots');
 
 if (config('app.enable_landing_page', false)) {
     $vueApp = function () {

@@ -16,6 +16,7 @@ new #[Layout('layouts.app')] #[Title('Examination Results Review')] class extend
 
     public $selectedResultId = null;
     public bool $showReviewModal = false;
+    public string $filter_session_id = '';
     public string $filter_exam_id = '';
     public string $filter_program_id = '';
     public string $filter_level = '';
@@ -112,6 +113,14 @@ new #[Layout('layouts.app')] #[Title('Examination Results Review')] class extend
                 abort(403, 'Unauthorized action.');
             }
         }
+    }
+
+    public function updatedFilterSessionId(): void
+    {
+        $this->filter_exam_id = '';
+        $this->resetPage();
+        $this->selectedResults = [];
+        $this->selectAll = false;
     }
 
     public function updatedFilterStatus(): void
@@ -668,6 +677,7 @@ new #[Layout('layouts.app')] #[Title('Examination Results Review')] class extend
 
         $query = CbtResultStaging::whereHas('exam', function ($q) use ($instId, $isRestrictedLecturer, $userId, $scopedDeptIds) {
             $q->where('institution_id', $instId)
+                ->when($this->filter_session_id, fn ($sq) => $sq->where('academic_session_id', $this->filter_session_id))
                 ->when($isRestrictedLecturer, function ($sq) use ($userId) {
                     $sq->whereIn('course_id', function ($sub) use ($userId) {
                         $sub->select('course_id')
@@ -722,7 +732,13 @@ new #[Layout('layouts.app')] #[Title('Examination Results Review')] class extend
         // Analytics
         $totalResults = (clone $stagingQuery)->count();
         $avgScore = (clone $stagingQuery)->avg('score_percent') ?? 0;
+        $avgRawScore = (clone $stagingQuery)->avg('score_raw') ?? 0;
         $passCount = (clone $stagingQuery)->where('score_percent', '>=', 40)->count();
+
+        $printResults = (clone $stagingQuery)->with(['student', 'exam.course'])->latest()->get();
+        $avgWeightedScore = $printResults->isNotEmpty()
+            ? $printResults->avg(fn ($r) => ((float) $r->score_raw / max(1, (int) ($r->exam?->total_questions ?? 1))) * 70)
+            : 0;
 
         // Selected result with full question context for digital script
         $selectedResult = null;
@@ -756,6 +772,8 @@ new #[Layout('layouts.app')] #[Title('Examination Results Review')] class extend
 
         return [
             'results' => $stagingQuery->with(['student', 'exam.course'])->latest()->paginate(20),
+            'printResults' => $printResults,
+            'sessions' => \App\Models\AcademicSession::orderByDesc('id')->get(),
             'programs' => \App\Models\Program::query()
                 ->when($instId, function ($q, $id) {
                     $q->whereHas('department', fn ($dq) => $dq->where('institution_id', $id));
@@ -763,6 +781,7 @@ new #[Layout('layouts.app')] #[Title('Examination Results Review')] class extend
                 ->orderBy('name')
                 ->get(),
             'exams' => \App\Models\CbtExam::where('institution_id', $instId)
+                ->when($this->filter_session_id, fn ($q) => $q->where('academic_session_id', $this->filter_session_id))
                 ->when($this->filter_program_id, function ($q) {
                     $q->whereHas('course', function ($cq) {
                         $cq->where(function ($sq) {
@@ -794,12 +813,15 @@ new #[Layout('layouts.app')] #[Title('Examination Results Review')] class extend
             'stats' => [
                 'total' => $totalResults,
                 'avg' => round($avgScore, 1),
+                'avg_raw' => round((float) $avgRawScore, 2),
+                'avg_weighted' => round((float) $avgWeightedScore, 2),
                 'pass_rate' => $totalResults > 0 ? round(($passCount / $totalResults) * 100, 1) : 0,
                 'pending' => (clone $stagingQuery)->where('status', 'pending')->count(),
             ],
             'selectedCount' => count(array_filter($this->selectedResults)),
             'selectedResult' => $selectedResult,
-            'currentExam' => $this->filter_exam_id ? \App\Models\CbtExam::find($this->filter_exam_id) : null,
+            'currentExam' => $this->filter_exam_id ? \App\Models\CbtExam::with(['course', 'academicSession'])->find($this->filter_exam_id) : null,
+            'currentSession' => $this->filter_session_id ? \App\Models\AcademicSession::find($this->filter_session_id) : null,
         ];
     }
 }; ?>
@@ -826,7 +848,14 @@ new #[Layout('layouts.app')] #[Title('Examination Results Review')] class extend
             @endif
         </div>
     </div>
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 mb-8 gap-4">
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 mb-8 gap-4 no-print print:hidden">
+        <flux:select wire:model.live="filter_session_id" :label="__('Session')">
+            <flux:select.option value="">{{ __('All Sessions') }}</flux:select.option>
+            @foreach($sessions as $session)
+                <flux:select.option :value="$session->id">{{ $session->name }}</flux:select.option>
+            @endforeach
+        </flux:select>
+
         <flux:select wire:model.live="filter_program_id" :label="__('Program')">
             <flux:select.option value="">{{ __('Select program...') }}</flux:select.option>
             @foreach($programs as $prog)
@@ -1074,6 +1103,10 @@ new #[Layout('layouts.app')] #[Title('Examination Results Review')] class extend
         <div class="grid grid-cols-2 gap-8 mb-8">
             <div class="space-y-1">
                 <div class="flex gap-2 text-xs">
+                    <span class="font-bold uppercase text-zinc-500 w-24 shrink-0">{{ __('Session:') }}</span>
+                    <span class="font-bold text-zinc-900">{{ $currentExam?->academicSession?->name ?? $currentSession?->name ?? __('All Sessions') }}</span>
+                </div>
+                <div class="flex gap-2 text-xs">
                     <span class="font-bold uppercase text-zinc-500 w-24 shrink-0">{{ __('Examination:') }}</span>
                     <span class="font-black text-zinc-900 italic">{{ $currentExam?->title ?? __('General Session') }}</span>
                 </div>
@@ -1087,19 +1120,19 @@ new #[Layout('layouts.app')] #[Title('Examination Results Review')] class extend
                 </div>
             </div>
             <div class="flex justify-end">
-                <div class="border-2 border-black p-3 inline-block min-w-[200px]">
-                    <div class="text-[9px] font-black uppercase tracking-widest border-b border-black pb-1 mb-2">{{ __('Performance Summary') }}</div>
+                <div class="border-2 border-black p-3 inline-block min-w-[210px]">
+                    <div class="text-[9px] font-black uppercase tracking-widest border-b border-black pb-1 mb-2">{{ __('Score Summary') }}</div>
                     <div class="flex justify-between text-xs font-bold mb-1">
                         <span>{{ __('Scripts:') }}</span>
                         <span>{{ $stats['total'] }}</span>
                     </div>
-                    <div class="flex justify-between text-xs font-bold text-green-700">
-                        <span>{{ __('Pass Rate:') }}</span>
-                        <span>{{ $stats['pass_rate'] }}%</span>
+                    <div class="flex justify-between text-xs font-bold mb-1">
+                        <span>{{ __('Avg Raw Score:') }}</span>
+                        <span>{{ number_format($stats['avg_raw'], 2) }}</span>
                     </div>
-                    <div class="flex justify-between text-xs font-bold text-purple-700">
-                        <span>{{ __('Avg Score:') }}</span>
-                        <span>{{ $stats['avg'] }}%</span>
+                    <div class="flex justify-between text-xs font-bold">
+                        <span>{{ __('Avg Weighted (70%):') }}</span>
+                        <span>{{ number_format($stats['avg_weighted'], 2) }}</span>
                     </div>
                 </div>
             </div>
@@ -1117,7 +1150,7 @@ new #[Layout('layouts.app')] #[Title('Examination Results Review')] class extend
                 </tr>
             </thead>
             <tbody>
-                @foreach($results as $index => $result)
+                @foreach($printResults as $index => $result)
                     <tr class="border-b border-zinc-200">
                         <td class="border-r border-zinc-300 px-4 py-1 text-[11px]">{{ $index + 1 }}</td>
                         <td class="border-r border-zinc-300 px-4 py-1 text-[11px] font-mono">{{ $result->student->matric_number }}</td>
@@ -1126,9 +1159,7 @@ new #[Layout('layouts.app')] #[Title('Examination Results Review')] class extend
                         <td class="border-r border-zinc-300 px-4 py-1 text-xs text-center font-black bg-zinc-50">
                             {{ number_format(($result->score_raw / max(1, $result->exam->total_questions)) * 70, 2) }}
                         </td>
-                        <td class="px-4 py-1 text-[9px] text-center font-black uppercase">
-                            {{ $result->score_percent >= 40 ? 'PASS' : 'FAIL' }}
-                        </td>
+                        <td class="px-4 py-1 text-[11px] text-center">&nbsp;</td>
                     </tr>
                 @endforeach
             </tbody>

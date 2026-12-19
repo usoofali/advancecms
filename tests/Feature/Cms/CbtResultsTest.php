@@ -293,3 +293,61 @@ it('forbids unauthorized users from moderating or deleting results', function ()
         ->call('confirmDeleteResult', $staging->id)
         ->assertForbidden();
 });
+
+it('filters cbt results by academic session and renders clean print report without filters or pass/fail remarks', function (): void {
+    $ctx = createCbtResultTestContext();
+    $this->actingAs($ctx['admin']);
+
+    $otherSession = AcademicSession::factory()->create(['name' => '2024/2025']);
+    $otherSemester = Semester::factory()->create([
+        'academic_session_id' => $otherSession->id,
+        'name' => 'first',
+    ]);
+    $otherExam = CbtExam::create([
+        'uuid' => (string) Str::uuid(),
+        'institution_id' => $ctx['institution']->id,
+        'course_id' => $ctx['course']->id,
+        'academic_session_id' => $otherSession->id,
+        'semester_id' => $otherSemester->id,
+        'title' => 'Old Session Exam',
+        'duration_minutes' => 45,
+        'total_questions' => 20,
+        'pass_mark' => 40.00,
+        'status' => 'active',
+    ]);
+
+    CbtResultStaging::create([
+        'cbt_exam_id' => $ctx['exam']->id,
+        'student_id' => $ctx['studentA']->id,
+        'attempt_number' => 1,
+        'attempt_type' => 'normal',
+        'score_raw' => 14,
+        'score_percent' => 70,
+        'responses' => [],
+        'submission_token' => (string) Str::uuid(),
+        'status' => 'pending',
+    ]);
+
+    CbtResultStaging::create([
+        'cbt_exam_id' => $otherExam->id,
+        'student_id' => $ctx['studentB']->id,
+        'attempt_number' => 1,
+        'attempt_type' => 'normal',
+        'score_raw' => 6,
+        'score_percent' => 30,
+        'responses' => [],
+        'submission_token' => (string) Str::uuid(),
+        'status' => 'pending',
+    ]);
+
+    Livewire::test('pages::cms.cbt.results')
+        ->set('filter_session_id', (string) $ctx['session']->id)
+        ->assertSee($ctx['studentA']->full_name)
+        ->assertDontSee($ctx['studentB']->full_name)
+        ->assertSee('no-print print:hidden', false)
+        ->assertSee(__('Avg Raw Score:'))
+        ->assertSee(__('Avg Weighted (70%):'))
+        ->assertSee(__('Remark'))
+        ->assertDontSee('>PASS<', false)
+        ->assertDontSee('>FAIL<', false);
+});

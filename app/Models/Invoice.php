@@ -39,6 +39,8 @@ class Invoice extends Model
 
     public const CATEGORY_CERTIFICATE = 'certificate';
 
+    public const CATEGORY_DEPARTMENTAL = 'departmental';
+
     protected $fillable = [
         'institution_id',
         'title',
@@ -169,6 +171,7 @@ class Invoice extends Model
             self::CATEGORY_NATIONAL => 'National Fee',
             self::CATEGORY_INDUCTION => 'Induction Fee',
             self::CATEGORY_CERTIFICATE => 'Certificate Fee',
+            self::CATEGORY_DEPARTMENTAL => 'Departmental Fee',
             default => $this->category ? Str::headline($this->category) : 'General Fee',
         };
     }

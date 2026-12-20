@@ -22,10 +22,15 @@ class Staff extends Model
     protected static function booted(): void
     {
         static::creating(function ($staff) {
+            $institution = $staff->institution_id ? Institution::find($staff->institution_id) : null;
+
             if (! $staff->staff_number) {
                 $year = date('Y');
                 $random = strtoupper(Str::random(6));
-                $staff->staff_number = sprintf('STF/%s/%s', $year, $random);
+                $instAcronym = strtoupper(trim((string) ($institution?->acronym ?? '')));
+                $staff->staff_number = $instAcronym !== ''
+                    ? sprintf('%s/STF/%s/%s', $instAcronym, $year, $random)
+                    : sprintf('STF/%s/%s', $year, $random);
             }
 
             if (User::where('email', '=', $staff->email, 'and')->exists()) {
@@ -33,11 +38,8 @@ class Staff extends Model
             }
 
             // Auto-assign institutional default allowance for lecturers
-            if ($staff->role_id == 4) { // 4 is the Lecturer role ID
-                $institution = Institution::find($staff->institution_id);
-                if ($institution) {
-                    $staff->attendance_allowance = $institution->default_allowance;
-                }
+            if ($staff->role_id == 4 && $institution) { // 4 is the Lecturer role ID
+                $staff->attendance_allowance = $institution->default_allowance;
             }
         });
 

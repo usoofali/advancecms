@@ -14,7 +14,7 @@ beforeEach(function (): void {
 });
 
 it('imports valid staff records from a csv file with required columns only', function (): void {
-    $institution = Institution::factory()->create();
+    $institution = Institution::factory()->create(['acronym' => 'CSHT']);
     $admin = User::factory()->for($institution)->withRole('Institutional Admin')->create();
 
     $csv = implode("\n", [
@@ -42,10 +42,11 @@ it('imports valid staff records from a csv file with required columns only', fun
         ->and($amina->institution_id)->toBe($institution->id)
         ->and($amina->designation)->toBe('Lecturer')
         ->and($amina->status)->toBe('active')
-        ->and($amina->staff_number)->not->toBeEmpty();
+        ->and($amina->staff_number)->toMatch('/^CSHT\/STF\/\d{4}\/[A-Z0-9]{6}$/');
 
     expect($musa)->not->toBeNull()
-        ->and($musa->designation)->toBe('Senior Accountant');
+        ->and($musa->designation)->toBe('Senior Accountant')
+        ->and($musa->staff_number)->toMatch('/^CSHT\/STF\/\d{4}\/[A-Z0-9]{6}$/');
 });
 
 it('reports row-level validation failures while importing valid rows', function (): void {

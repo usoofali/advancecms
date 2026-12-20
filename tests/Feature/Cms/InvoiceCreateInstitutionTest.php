@@ -102,3 +102,32 @@ it('clears department program and semester when super admin changes institution 
         ->and($component->get('program_id'))->toBeNull()
         ->and($component->get('semester_id'))->toBeNull();
 });
+
+it('allows creating an invoice with the Departmental Fee category', function (): void {
+    $institution = Institution::factory()->create();
+    $department = Department::factory()->for($institution)->create();
+    $session = AcademicSession::factory()->create();
+
+    $user = User::factory()->withRole('Institutional Admin')->create([
+        'institution_id' => $institution->id,
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::cms.invoices.invoice-create')
+        ->assertSee('Departmental Fee')
+        ->set('title', 'Computer Science Departmental Dues')
+        ->set('academic_session_id', $session->id)
+        ->set('due_date', now()->addMonth()->format('Y-m-d'))
+        ->set('category', Invoice::CATEGORY_DEPARTMENTAL)
+        ->set('department_id', $department->id)
+        ->set('items', [['item_name' => 'Departmental Dues', 'amount' => '5000']])
+        ->call('save', 'published')
+        ->assertHasNoErrors();
+
+    $invoice = Invoice::where('title', 'Computer Science Departmental Dues')->first();
+
+    expect($invoice)->not->toBeNull()
+        ->and($invoice->category)->toBe(Invoice::CATEGORY_DEPARTMENTAL)
+        ->and($invoice->categoryLabel())->toBe('Departmental Fee');
+});

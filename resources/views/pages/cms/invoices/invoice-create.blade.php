@@ -361,6 +361,7 @@ new #[Layout('layouts.app')] #[Title('Manage Invoice')] class extends Component
                         <flux:select.option value="{{ Invoice::CATEGORY_NATIONAL }}">National Fee</flux:select.option>
                         <flux:select.option value="{{ Invoice::CATEGORY_INDUCTION }}">Induction Fee</flux:select.option>
                         <flux:select.option value="{{ Invoice::CATEGORY_CERTIFICATE }}">Certificate Fee</flux:select.option>
+                        <flux:select.option value="{{ Invoice::CATEGORY_DEPARTMENTAL }}">Departmental Fee</flux:select.option>
                     </flux:select>
                     <flux:error name="category" />
                 </flux:field>

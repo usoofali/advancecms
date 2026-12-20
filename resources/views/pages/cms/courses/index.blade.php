@@ -384,9 +384,15 @@ new #[Layout('layouts.app')] #[Title('Courses')] class extends Component {
                 <flux:heading size="lg">{{ __('Import Courses from Excel / CSV') }}</flux:heading>
                 <flux:subheading>
                     {{ __('Upload an Excel (.xlsx, .xls) or CSV file to bulk import course records.') }}
-                    <a href="/templates/courses-import-template.csv" class="text-accent underline" download>
-                        {{ __('Download template') }}
-                    </a>
+                    <span class="inline-flex flex-wrap items-center gap-2 ml-1">
+                        <a href="{{ route('cms.import-templates.download', ['type' => 'courses', 'format' => 'xlsx']) }}" class="text-accent underline font-medium">
+                            {{ __('Download Excel (.xlsx)') }}
+                        </a>
+                        <span class="text-zinc-400">|</span>
+                        <a href="{{ route('cms.import-templates.download', ['type' => 'courses', 'format' => 'csv']) }}" class="text-accent underline font-medium">
+                            {{ __('Download CSV (.csv)') }}
+                        </a>
+                    </span>
                 </flux:subheading>
             </div>
 

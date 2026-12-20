@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Cms\IdCardPrintController;
+use App\Http\Controllers\Cms\ImportTemplateDownloadController;
 use App\Http\Controllers\Cms\Student\CaAttemptSubmissionController;
 use App\Http\Controllers\Cms\Student\CaAttemptTimeExtensionController;
 use App\Http\Controllers\ExportFilteredResultsController;
@@ -49,6 +50,10 @@ Route::livewire('/setup', 'pages::⚡setup')->name('setup');
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::view('dashboard', 'dashboard')->name('dashboard');
+    Route::get('import-templates/{type}/{format}', ImportTemplateDownloadController::class)
+        ->whereIn('type', ['staff', 'students', 'courses'])
+        ->whereIn('format', ['xlsx', 'csv'])
+        ->name('cms.import-templates.download');
 
     // Institution Management (Admin)
     Route::middleware('can:institutions.view')->group(function () {

@@ -124,8 +124,11 @@ new #[Layout('layouts.app')] #[Title('Add Student')] class extends Component {
         unset($validated['session_id']);
 
         if ($session && $session->has_batches) {
+            $this->batch = strtoupper(trim($this->batch));
+            $allowedBatches = $session->getBatchesList();
+
             $this->validate([
-                'batch' => ['required', 'string', 'max:10'],
+                'batch' => ['required', 'string', 'max:10', \Illuminate\Validation\Rule::in($allowedBatches)],
             ]);
             $validated['batch'] = $this->batch;
         } else {

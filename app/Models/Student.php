@@ -262,6 +262,24 @@ class Student extends Model
     }
 
     /**
+     * Extract the trailing single-letter batch suffix from a matriculation number (e.g. 'B' from 'INST/PROG/2025/001/B').
+     */
+    public static function extractBatchSuffixFromMatricNumber(?string $matricNumber): ?string
+    {
+        if (! $matricNumber) {
+            return null;
+        }
+
+        $normalized = strtoupper(trim($matricNumber));
+
+        if (preg_match('/\/([A-Z])$/', $normalized, $matches) === 1) {
+            return $matches[1];
+        }
+
+        return null;
+    }
+
+    /**
      * Determine whether the student had already entered the institution by the given session.
      */
     public function isEnrolledInSession(AcademicSession $session): bool

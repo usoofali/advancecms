@@ -214,6 +214,44 @@ it('registers student in Batch B via create student component and generates /B m
     expect($student->matric_number)->toBe('ADV/SFT/2025/001/B');
 });
 
+it('rejects an invalid batch not enabled on the selected session in create student component', function (): void {
+    $institution = Institution::factory()->create(['acronym' => 'ADV']);
+    $department = Department::factory()->create(['institution_id' => $institution->id]);
+    $program = Program::factory()->create([
+        'institution_id' => $institution->id,
+        'department_id' => $department->id,
+        'acronym' => 'SFT',
+    ]);
+
+    $session = AcademicSession::create([
+        'name' => '2025/2026',
+        'status' => 'active',
+        'has_batches' => true,
+        'batches' => ['A', 'B'],
+    ]);
+
+    $admin = User::factory()
+        ->for($institution)
+        ->withRole('Institutional Admin')
+        ->create();
+
+    $this->actingAs($admin);
+
+    Livewire::test('pages::cms.students.create')
+        ->set('department_id', $department->id)
+        ->set('program_id', $program->id)
+        ->set('session_id', $session->id)
+        ->set('batch', 'C')
+        ->set('first_name', 'Musa')
+        ->set('last_name', 'Ali')
+        ->set('gender', 'male')
+        ->set('entry_level', 100)
+        ->call('save')
+        ->assertHasErrors(['batch']);
+
+    expect(Student::query()->count())->toBe(0);
+});
+
 it('filters students by batch in students directory', function (): void {
     $institution = Institution::factory()->create(['acronym' => 'ADV']);
     $department = Department::factory()->create(['institution_id' => $institution->id]);

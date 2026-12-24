@@ -550,6 +550,12 @@ new #[Layout('layouts.app')] #[Title('Students')] class extends Component {
                 </flux:field>
             @endif
 
+            <flux:callout variant="secondary" icon="information-circle">
+                <flux:callout.text>
+                    {{ __('For sessions with multiple batches, each row is matched to its session via admission_year and needs either a matric_number (no suffix for Batch A; /B, /C, etc. for other batches) or an optional batch column.') }}
+                </flux:callout.text>
+            </flux:callout>
+
             <flux:input type="file" wire:model="importFile" accept=".csv,.xlsx,.xls" :label="__('File (Excel or CSV)')" />
             <flux:error name="importFile" />
 

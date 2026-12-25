@@ -23,6 +23,7 @@ new #[Layout('layouts.app')] class extends Component {
     public ?int $department_id = null;
     public ?int $program_id = null;
     public ?int $supervisor_id = null;
+    public string $level_filter = '';
     public string $status_filter = '';
     public string $search = '';
 
@@ -83,6 +84,11 @@ new #[Layout('layouts.app')] class extends Component {
     public function updatedStatusFilter(): void
     {
         $this->resetPage();
+    }
+
+    public function updatedLevelFilter(): void
+    {
+        $this->resetPage('eligiblePage');
     }
 
     public function updatedTopicFilter(): void
@@ -325,12 +331,23 @@ new #[Layout('layouts.app')] class extends Component {
         $unregisteredStudents = [];
         if ($this->activeTab === 'register' && $session) {
             $registeredIds = StudentProject::where('project_session_id', $session->id)->pluck('student_id');
+            $sessionStartYear = $session->academicSession
+                ? Student::sessionStartYear($session->academicSession)
+                : null;
 
             $unregisteredStudents = Student::with(['department', 'program'])
                 ->when($institutionId !== null, fn ($q) => $q->where('institution_id', $institutionId))
                 ->whereNotIn('id', $registeredIds)
                 ->when($this->department_id, fn ($q) => $q->whereHas('program', fn ($pq) => $pq->where('department_id', $this->department_id)))
                 ->when($this->program_id, fn ($q) => $q->where('program_id', $this->program_id))
+                ->when($this->level_filter !== '' && $sessionStartYear !== null, function ($q) use ($sessionStartYear) {
+                    $targetLevel = (int) $this->level_filter;
+                    $q->whereNotNull('admission_year')
+                        ->whereRaw(
+                            '(COALESCE(entry_level, 100) + (CASE WHEN (? - admission_year) > 0 THEN (? - admission_year) ELSE 0 END) * 100) = ?',
+                            [$sessionStartYear, $sessionStartYear, $targetLevel]
+                        );
+                })
                 ->when($this->search, function ($q) {
                     $q->where('first_name', 'like', "%{$this->search}%")
                         ->orWhere('last_name', 'like', "%{$this->search}%")
@@ -464,6 +481,15 @@ new #[Layout('layouts.app')] class extends Component {
                 <option value="{{ $prog->id }}">{{ $prog->name }} ({{ $prog->duration_years }} Yrs)</option>
             @endforeach
         </flux:select>
+
+        @if($activeTab === 'register')
+            <flux:select wire:model.live="level_filter" class="!text-gray-900 dark:!text-white font-semibold">
+                <option value="">All Levels</option>
+                @foreach([100, 200, 300] as $lvl)
+                    <option value="{{ $lvl }}">{{ $lvl }} Level</option>
+                @endforeach
+            </flux:select>
+        @endif
 
         @if($activeTab === 'matrix')
             <flux:select wire:model.live="supervisor_id" class="!text-gray-900 dark:!text-white font-semibold">

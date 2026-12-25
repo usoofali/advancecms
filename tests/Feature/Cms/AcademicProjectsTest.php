@@ -392,6 +392,41 @@ it('filters unregistered students by department using program relationship in ma
         ->assertSee('Unregistered Student');
 });
 
+it('filters unregistered students by calculated level in student eligibility and registration tab', function () {
+    // Admission 2025 in 2026/2027 session = 200 Level
+    Student::create([
+        'institution_id' => $this->institution->id,
+        'program_id' => $this->program2Yr->id,
+        'first_name' => 'LevelTwo',
+        'last_name' => 'Candidate',
+        'email' => 'level200@example.com',
+        'admission_year' => 2025,
+        'entry_level' => 100,
+    ]);
+
+    // Admission 2026 in 2026/2027 session = 100 Level
+    Student::create([
+        'institution_id' => $this->institution->id,
+        'program_id' => $this->program2Yr->id,
+        'first_name' => 'LevelOne',
+        'last_name' => 'Candidate',
+        'email' => 'level100@example.com',
+        'admission_year' => 2026,
+        'entry_level' => 100,
+    ]);
+
+    Livewire::actingAs($this->adminUser)
+        ->test('admin.projects.manage')
+        ->set('activeTab', 'register')
+        ->set('selectedSessionId', $this->projectSession->id)
+        ->set('level_filter', '200')
+        ->assertSee('LevelTwo Candidate')
+        ->assertDontSee('LevelOne Candidate')
+        ->set('level_filter', '100')
+        ->assertSee('LevelOne Candidate')
+        ->assertDontSee('LevelTwo Candidate');
+});
+
 it('allows coordinator to change approved topic and revoke topic approval in manage portal', function () {
     $student = Student::create([
         'institution_id' => $this->institution->id,

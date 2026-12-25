@@ -2,6 +2,7 @@
 
 use App\Models\ProjectMessage;
 use App\Models\ProjectSession;
+use App\Models\ProjectSessionStage;
 use App\Models\ProjectSubmission;
 use App\Models\ProjectTopic;
 use App\Models\Student;
@@ -134,7 +135,28 @@ new #[Layout('layouts.app')] class extends Component {
         ]);
 
         $project = $this->getStudentProject();
-        if (! $project) return;
+        if (! $project) {
+            return;
+        }
+
+        if ($project->approved_topic_id !== null || $project->overall_status === StudentProject::STATUS_COMPLETED) {
+            Flux::toast('Your topic has already been approved and cannot be resubmitted unless the coordinator revokes approval.', variant: 'warning');
+
+            return;
+        }
+
+        $submittedTitles = array_values(array_filter([
+            trim($this->topic_1),
+            trim($this->topic_2),
+            trim($this->topic_3),
+        ], fn ($t) => $t !== ''));
+
+        $normalizedTitles = array_map(fn ($t) => strtolower($t), $submittedTitles);
+        if (count($normalizedTitles) !== count(array_unique($normalizedTitles))) {
+            Flux::toast('Please provide distinct titles for each proposed topic option.', variant: 'warning');
+
+            return;
+        }
 
         // Clear previous unapproved topics
         ProjectTopic::where('student_project_id', $project->id)
@@ -143,33 +165,33 @@ new #[Layout('layouts.app')] class extends Component {
 
         ProjectTopic::create([
             'student_project_id' => $project->id,
-            'topic_title' => $this->topic_1,
+            'topic_title' => trim($this->topic_1),
             'description' => $this->desc_1,
             'topic_order' => 1,
             'status' => 'Submitted',
         ]);
 
-        if ($this->topic_2) {
+        if (trim($this->topic_2) !== '') {
             ProjectTopic::create([
                 'student_project_id' => $project->id,
-                'topic_title' => $this->topic_2,
+                'topic_title' => trim($this->topic_2),
                 'description' => $this->desc_2,
                 'topic_order' => 2,
                 'status' => 'Submitted',
             ]);
         }
 
-        if ($this->topic_3) {
+        if (trim($this->topic_3) !== '') {
             ProjectTopic::create([
                 'student_project_id' => $project->id,
-                'topic_title' => $this->topic_3,
+                'topic_title' => trim($this->topic_3),
                 'description' => $this->desc_3,
                 'topic_order' => 3,
                 'status' => 'Submitted',
             ]);
         }
 
-        $project->update(['overall_status' => 'Topic Pending']);
+        $project->update(['overall_status' => StudentProject::STATUS_TOPIC_PENDING]);
         $project->logActivity('Topics Submitted', 'Submitted proposed project topics for approval.', auth()->id());
 
         Flux::toast('Your project topics have been submitted successfully for coordinator review.', variant: 'success');
@@ -179,6 +201,7 @@ new #[Layout('layouts.app')] class extends Component {
     {
         if (! $this->checkPaymentAccess()) {
             Flux::toast('Project fee payment required before uploading chapter submissions.', variant: 'danger');
+
             return;
         }
 
@@ -189,10 +212,20 @@ new #[Layout('layouts.app')] class extends Component {
         ]);
 
         $project = $this->getStudentProject();
-        if (! $project) return;
+        if (! $project) {
+            return;
+        }
+
+        $stage = ProjectSessionStage::findOrFail($this->selected_stage_id);
+        $uploadCheck = $project->canUploadStage($stage);
+        if (! $uploadCheck['allowed']) {
+            Flux::toast($uploadCheck['reason'], variant: 'warning');
+
+            return;
+        }
 
         $latestVersion = ProjectSubmission::where('student_project_id', $project->id)
-            ->where('stage_id', $this->selected_stage_id)
+            ->where('stage_id', $stage->id)
             ->max('version_number') ?? 0;
 
         $newVersion = $latestVersion + 1;
@@ -201,7 +234,7 @@ new #[Layout('layouts.app')] class extends Component {
 
         ProjectSubmission::create([
             'student_project_id' => $project->id,
-            'stage_id' => $this->selected_stage_id,
+            'stage_id' => $stage->id,
             'version_number' => $newVersion,
             'student_remarks' => $this->student_remarks,
             'file_path' => $path,
@@ -210,11 +243,11 @@ new #[Layout('layouts.app')] class extends Component {
         ]);
 
         $project->update([
-            'current_stage_id' => $this->selected_stage_id,
-            'overall_status' => 'In Progress',
+            'current_stage_id' => $stage->id,
+            'overall_status' => StudentProject::STATUS_IN_PROGRESS,
         ]);
 
-        $project->logActivity('Chapter Submission Uploaded', "Uploaded version {$newVersion} for stage.", auth()->id());
+        $project->logActivity('Chapter Submission Uploaded', "Uploaded version {$newVersion} for {$stage->title}.", auth()->id());
 
         $this->submission_file = null;
         $this->student_remarks = '';
@@ -225,6 +258,7 @@ new #[Layout('layouts.app')] class extends Component {
     {
         if (! $this->checkPaymentAccess()) {
             Flux::toast('Project fee payment required before sending supervisor messages.', variant: 'danger');
+
             return;
         }
 
@@ -234,7 +268,9 @@ new #[Layout('layouts.app')] class extends Component {
         ]);
 
         $project = $this->getStudentProject();
-        if (! $project) return;
+        if (! $project) {
+            return;
+        }
 
         $attachmentPath = null;
         $attachmentName = null;
@@ -250,6 +286,8 @@ new #[Layout('layouts.app')] class extends Component {
             'attachment_path' => $attachmentPath,
             'attachment_name' => $attachmentName,
         ]);
+
+        $project->logActivity('Message Sent', 'Sent a message in project chat.', auth()->id());
 
         $this->chat_message = '';
         $this->chat_attachment = null;
@@ -307,8 +345,8 @@ new #[Layout('layouts.app')] class extends Component {
 
         $project = ($canAccess) ? $this->getStudentProject() : null;
 
-        if (! $this->selected_stage_id && $project?->current_stage_id) {
-            $this->selected_stage_id = $project->current_stage_id;
+        if (! $this->selected_stage_id && $project) {
+            $this->selected_stage_id = $project->nextRequiredStage()?->id ?? $project->current_stage_id;
         }
 
         $unreadCount = $project ? $project->unreadMessagesCountForUser(auth()->id()) : 0;
@@ -410,7 +448,7 @@ new #[Layout('layouts.app')] class extends Component {
                     <h3 class="text-lg sm:text-xl font-bold text-gray-900 dark:text-white mt-1">
                         {{ $project->approvedTopic?->topic_title ?: 'Pending Topic Approval' }}
                     </h3>
-                    <p class="text-xs text-gray-500 mt-2">Department: {{ $project->department->name }} | Program: <span class="px-2 py-0.5 text-xs font-bold text-gray-800 dark:text-gray-200 bg-gray-100 dark:bg-zinc-800 rounded border border-gray-200 dark:border-gray-700 inline-block">{{ $project->program->acronym ?? $project->program->name }}</span></p>
+                    <p class="text-xs text-gray-500 mt-2">Department: {{ $project->department?->name ?? 'N/A' }} | Program: <span class="px-2 py-0.5 text-xs font-bold text-gray-800 dark:text-gray-200 bg-gray-100 dark:bg-zinc-800 rounded border border-gray-200 dark:border-gray-700 inline-block">{{ $project->program->acronym ?? $project->program->name }}</span></p>
                 </div>
 
                 <div class="p-4 bg-indigo-50/50 dark:bg-zinc-800/40 rounded-xl border border-indigo-100 dark:border-zinc-700/50 flex items-center justify-between">
@@ -463,30 +501,43 @@ new #[Layout('layouts.app')] class extends Component {
                 <!-- Submit Form -->
                 <div class="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-gray-800 rounded-xl p-4 sm:p-6">
                     <h3 class="text-base sm:text-lg font-bold text-gray-900 dark:text-white mb-2">Submit Proposed Topics</h3>
-                    <p class="text-xs text-gray-500 mb-6">Submit up to 3 proposed project topics for Project Coordinator review.</p>
 
-                    <div class="space-y-4">
-                        <div>
-                            <flux:input wire:model="topic_1" label="Proposed Topic Option 1 (Primary)" placeholder="Enter primary topic title..." />
-                            <flux:textarea wire:model="desc_1" label="Brief Problem Statement / Scope" rows="2" class="mt-2" />
+                    @if($project->approved_topic_id)
+                        <div class="p-4 rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/70 dark:bg-emerald-950/30 text-sm text-emerald-800 dark:text-emerald-200 space-y-2">
+                            <div class="font-semibold flex items-center gap-2">
+                                <flux:icon.check-circle class="w-5 h-5 shrink-0" />
+                                <span>Your project topic has been approved.</span>
+                            </div>
+                            <p class="text-xs leading-relaxed">
+                                Topic submissions are now locked. You can proceed to the <strong>Chapter Submissions & Feedback</strong> tab once your supervisor is assigned.
+                            </p>
                         </div>
+                    @else
+                        <p class="text-xs text-gray-500 mb-6">Submit up to 3 distinct proposed project topics for Project Coordinator review.</p>
 
-                        <div>
-                            <flux:input wire:model="topic_2" label="Proposed Topic Option 2 (Alternative)" placeholder="Enter secondary topic title..." />
-                            <flux:textarea wire:model="desc_2" label="Brief Problem Statement / Scope" rows="2" class="mt-2" />
-                        </div>
+                        <div class="space-y-4">
+                            <div>
+                                <flux:input wire:model="topic_1" label="Proposed Topic Option 1 (Primary)" placeholder="Enter primary topic title..." />
+                                <flux:textarea wire:model="desc_1" label="Brief Problem Statement / Scope" rows="2" class="mt-2" />
+                            </div>
 
-                        <div>
-                            <flux:input wire:model="topic_3" label="Proposed Topic Option 3 (Alternative)" placeholder="Enter tertiary topic title..." />
-                            <flux:textarea wire:model="desc_3" label="Brief Problem Statement / Scope" rows="2" class="mt-2" />
-                        </div>
+                            <div>
+                                <flux:input wire:model="topic_2" label="Proposed Topic Option 2 (Alternative)" placeholder="Enter secondary topic title..." />
+                                <flux:textarea wire:model="desc_2" label="Brief Problem Statement / Scope" rows="2" class="mt-2" />
+                            </div>
 
-                        <div class="pt-4 border-t">
-                            <flux:button wire:click="submitTopics" variant="primary" class="w-full">
-                                Submit Proposed Topics
-                            </flux:button>
+                            <div>
+                                <flux:input wire:model="topic_3" label="Proposed Topic Option 3 (Alternative)" placeholder="Enter tertiary topic title..." />
+                                <flux:textarea wire:model="desc_3" label="Brief Problem Statement / Scope" rows="2" class="mt-2" />
+                            </div>
+
+                            <div class="pt-4 border-t">
+                                <flux:button wire:click="submitTopics" variant="primary" class="w-full">
+                                    Submit Proposed Topics
+                                </flux:button>
+                            </div>
                         </div>
-                    </div>
+                    @endif
                 </div>
 
                 <!-- Submitted Topics List -->
@@ -526,24 +577,42 @@ new #[Layout('layouts.app')] class extends Component {
                 <div class="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-gray-800 rounded-xl p-4 sm:p-6">
                     <h3 class="text-base sm:text-lg font-bold text-gray-900 dark:text-white mb-4">Submit Chapter Document</h3>
 
-                    <div class="space-y-4">
-                        <flux:select wire:model="selected_stage_id" label="Project Stage / Chapter">
-                            @foreach($project->projectSession->stages as $stg)
-                                <option value="{{ $stg->id }}">{{ $stg->stage_order }}. {{ $stg->title }}</option>
-                            @endforeach
-                        </flux:select>
+                    @php
+                        $nextStage = $project->nextRequiredStage();
+                        $nextStageCheck = $nextStage ? $project->canUploadStage($nextStage) : ['allowed' => false, 'reason' => 'All stages for this project are completed.'];
+                    @endphp
 
-                        <div>
-                            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Document File (PDF/DOCX)</label>
-                            <input type="file" wire:model="submission_file" class="block w-full text-xs text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 dark:file:bg-indigo-950 dark:file:text-indigo-300 hover:file:bg-indigo-100" />
+                    @if($project->overall_status === \App\Models\StudentProject::STATUS_COMPLETED)
+                        <div class="p-4 rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/70 dark:bg-emerald-950/30 text-xs text-emerald-800 dark:text-emerald-200">
+                            <strong>Project Completed!</strong> All required stages have been approved.
                         </div>
+                    @elseif(! $nextStageCheck['allowed'])
+                        <div class="p-4 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/30 text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
+                            {{ $nextStageCheck['reason'] }}
+                        </div>
+                    @else
+                        <div class="space-y-4">
+                            <flux:select wire:model="selected_stage_id" label="Project Stage / Chapter">
+                                @foreach($project->projectSession->stages as $stg)
+                                    @php $stgAllowed = $nextStage && (int) $stg->id === (int) $nextStage->id; @endphp
+                                    <option value="{{ $stg->id }}" @disabled(! $stgAllowed)>
+                                        {{ $stg->stage_order }}. {{ $stg->title }} {{ in_array((int) $stg->id, $project->approvedStageIds(), true) ? '(Approved)' : ($stgAllowed ? '(Current)' : '(Locked)') }}
+                                    </option>
+                                @endforeach
+                            </flux:select>
 
-                        <flux:textarea wire:model="student_remarks" label="Student Remarks / Notes for Supervisor" rows="3" placeholder="Enter any notes regarding this submission..." />
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Document File (PDF/DOCX)</label>
+                                <input type="file" wire:model="submission_file" class="block w-full text-xs text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 dark:file:bg-indigo-950 dark:file:text-indigo-300 hover:file:bg-indigo-100" />
+                            </div>
 
-                        <flux:button wire:click="uploadChapterSubmission" variant="primary" class="w-full">
-                            Upload Chapter Submission
-                        </flux:button>
-                    </div>
+                            <flux:textarea wire:model="student_remarks" label="Student Remarks / Notes for Supervisor" rows="3" placeholder="Enter any notes regarding this submission..." />
+
+                            <flux:button wire:click="uploadChapterSubmission" variant="primary" class="w-full">
+                                Upload Chapter Submission
+                            </flux:button>
+                        </div>
+                    @endif
                 </div>
 
                 <!-- Submissions History -->
@@ -619,9 +688,18 @@ new #[Layout('layouts.app')] class extends Component {
                     @endforelse
                 </div>
 
-                <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                    <flux:input wire:model="chat_message" placeholder="Type message to supervisor..." class="flex-1" />
-                    <flux:button wire:click="sendMessage" variant="primary" icon="paper-airplane" class="w-full sm:w-auto">Send</flux:button>
+                <div class="space-y-2">
+                    <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                        <flux:input wire:model="chat_message" placeholder="Type message to supervisor..." class="flex-1" />
+                        <flux:button wire:click="sendMessage" variant="primary" icon="paper-airplane" class="w-full sm:w-auto">Send</flux:button>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <label class="inline-flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-400 cursor-pointer hover:text-indigo-600 dark:hover:text-indigo-400">
+                            <flux:icon.paper-clip class="w-3.5 h-3.5" />
+                            <span>{{ $chat_attachment ? $chat_attachment->getClientOriginalName() : __('Attach file (optional, max 10 MB)') }}</span>
+                            <input type="file" wire:model="chat_attachment" class="sr-only" />
+                        </label>
+                    </div>
                 </div>
             </div>
         @endif

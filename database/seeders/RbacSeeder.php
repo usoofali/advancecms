@@ -320,7 +320,7 @@ class RbacSeeder extends Seeder
                 'description' => 'Teach assigned courses, take attendance, enter results, and supervise students',
                 'permissions' => array_merge(
                     $crud(['cbt_questions', 'ca_tests']),
-                    ['cbt_exams.view', 'cbt_questions.import', 'cbt_questions.export', 'courses.view_assigned', 'results.enter', 'results.modify', 'attendance.take', 'attendance.view_history', 'staff_attendance.view_own', 'timetables.view_personal', 'placements.supervise', 'projects.supervise', 'projects.view', 'payroll.view_own_payslip', 'dashboard.view', 'id_cards.request']
+                    ['cbt_exams.view', 'cbt_questions.import', 'cbt_questions.export', 'courses.view_assigned', 'results.enter', 'results.modify', 'attendance.take', 'attendance.view_history', 'staff_attendance.view_own', 'timetables.view_personal', 'placements.supervise', 'projects.supervise', 'payroll.view_own_payslip', 'dashboard.view', 'id_cards.request']
                 ),
             ],
             'Academic Secretary' => [

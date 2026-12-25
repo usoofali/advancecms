@@ -1,16 +1,17 @@
 <?php
 
+use App\Models\Department;
+use App\Models\Program;
+use App\Models\ProjectSession;
+use App\Models\ProjectTopic;
+use App\Models\Staff;
+use App\Models\Student;
+use App\Models\StudentProject;
+use Flux\Flux;
+use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 use Livewire\WithPagination;
-use App\Models\ProjectSession;
-use App\Models\StudentProject;
-use App\Models\ProjectTopic;
-use App\Models\Student;
-use App\Models\Staff;
-use App\Models\Department;
-use App\Models\Program;
-use Flux\Flux;
 
 new #[Layout('layouts.app')] class extends Component {
     use WithPagination;
@@ -37,14 +38,30 @@ new #[Layout('layouts.app')] class extends Component {
     public array $selectedProjectIds = [];
     public ?int $assign_supervisor_id = null;
 
+    protected function resolveInstitutionId(): ?int
+    {
+        return auth()->user()->institution_id ? (int) auth()->user()->institution_id : null;
+    }
+
+    protected function authorizeInstitution(?int $recordInstitutionId): void
+    {
+        $institutionId = $this->resolveInstitutionId();
+        if ($institutionId !== null && (int) $recordInstitutionId !== $institutionId) {
+            abort(403, __('Unauthorized. This record belongs to another institution.'));
+        }
+    }
+
     public function mount(): void
     {
-        $institutionId = auth()->user()->institution_id;
-        $activeSession = ProjectSession::where('institution_id', $institutionId)
+        Gate::authorize('projects.view');
+
+        $institutionId = $this->resolveInstitutionId();
+        $activeSession = ProjectSession::when($institutionId !== null, fn ($q) => $q->where('institution_id', $institutionId))
             ->where('status', 'Active')
             ->first();
 
-        $this->selectedSessionId = $activeSession?->id ?? ProjectSession::where('institution_id', $institutionId)->first()?->id;
+        $this->selectedSessionId = $activeSession?->id
+            ?? ProjectSession::when($institutionId !== null, fn ($q) => $q->where('institution_id', $institutionId))->first()?->id;
     }
 
     public function updatedSelectedSessionId(): void
@@ -58,6 +75,16 @@ new #[Layout('layouts.app')] class extends Component {
         $this->resetPage();
     }
 
+    public function updatedSupervisorId(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedStatusFilter(): void
+    {
+        $this->resetPage();
+    }
+
     public function updatedTopicFilter(): void
     {
         $this->resetPage('topicsPage');
@@ -65,49 +92,67 @@ new #[Layout('layouts.app')] class extends Component {
 
     public function registerStudent(Student $student): void
     {
+        Gate::authorize('projects.view');
+        $this->authorizeInstitution($student->institution_id);
+
         if (! $this->selectedSessionId) {
             Flux::toast('Please select an active project session first.', variant: 'warning');
+
             return;
         }
 
         $session = ProjectSession::find($this->selectedSessionId);
+        if (! $session) {
+            Flux::toast('Selected project session was not found.', variant: 'danger');
+
+            return;
+        }
+
+        $this->authorizeInstitution($session->institution_id);
+
         $eligibility = StudentProject::checkEligibility($student, $session->academicSession);
 
         if (! $eligibility['eligible']) {
             Flux::toast($eligibility['reason'], variant: 'danger');
+
             return;
         }
 
-        $exists = StudentProject::where('project_session_id', $this->selectedSessionId)
+        $exists = StudentProject::where('project_session_id', $session->id)
             ->where('student_id', $student->id)
             ->exists();
 
         if ($exists) {
             Flux::toast('Student is already registered for this project session.', variant: 'warning');
+
             return;
         }
 
         $firstStage = $session->stages()->orderBy('stage_order')->first();
 
         $project = StudentProject::create([
-            'institution_id' => auth()->user()->institution_id,
-            'project_session_id' => $this->selectedSessionId,
+            'institution_id' => $student->institution_id,
+            'project_session_id' => $session->id,
             'student_id' => $student->id,
             'department_id' => $student->department?->id ?? $student->program?->department_id,
             'program_id' => $student->program_id,
             'current_stage_id' => $firstStage?->id,
-            'overall_status' => 'Topic Pending',
+            'overall_status' => StudentProject::STATUS_TOPIC_PENDING,
             'progress_percentage' => 0,
         ]);
 
-        $project->logActivity('Registered for Project Session', 'Student registered for ' . $session->title);
+        $project->logActivity('Registered for Project Session', 'Student registered for '.$session->title);
 
         Flux::toast('Student successfully registered for project session.', variant: 'success');
     }
 
     public function openTopicReview(int|ProjectTopic $topic): void
     {
+        Gate::authorize('projects.review_topics');
+
         $topicModel = $topic instanceof ProjectTopic ? $topic : ProjectTopic::findOrFail($topic);
+        $this->authorizeInstitution($topicModel->studentProject?->institution_id);
+
         $this->openProjectTopicsReview($topicModel->studentProject);
         $this->selectedTopicIdToApprove = $topicModel->id;
     }
@@ -119,7 +164,11 @@ new #[Layout('layouts.app')] class extends Component {
 
     public function openProjectTopicsReview(int|StudentProject $project): void
     {
+        Gate::authorize('projects.review_topics');
+
         $projectModel = $project instanceof StudentProject ? $project : StudentProject::findOrFail($project);
+        $this->authorizeInstitution($projectModel->institution_id);
+
         $this->reviewingProjectId = $projectModel->id;
         $this->selectedTopicIdToApprove = $projectModel->approved_topic_id
             ?? $projectModel->topics()->where('status', 'Submitted')->first()?->id
@@ -131,13 +180,25 @@ new #[Layout('layouts.app')] class extends Component {
 
     public function processProjectTopicsReview(): void
     {
-        if (! $this->reviewingProjectId) return;
+        Gate::authorize('projects.review_topics');
+
+        if (! $this->reviewingProjectId) {
+            return;
+        }
 
         $project = StudentProject::with('topics')->findOrFail($this->reviewingProjectId);
+        $this->authorizeInstitution($project->institution_id);
+
+        if ($project->overall_status === StudentProject::STATUS_COMPLETED) {
+            Flux::toast('Topic changes are not allowed on a completed project.', variant: 'warning');
+
+            return;
+        }
 
         if ($this->topic_action === 'Approved') {
             if (! $this->selectedTopicIdToApprove) {
                 Flux::toast('Please select a topic option to approve.', variant: 'warning');
+
                 return;
             }
 
@@ -148,7 +209,7 @@ new #[Layout('layouts.app')] class extends Component {
             Flux::toast('Topic approval revoked successfully. Project reset for topic review.', variant: 'success');
         } else {
             $project->requestTopicModification($this->topic_feedback);
-            Flux::toast('Topic modification requested from student.', variant: 'success');
+            Flux::toast('Topic revision requested from student.', variant: 'success');
         }
 
         $this->showTopicReviewModal = false;
@@ -156,40 +217,62 @@ new #[Layout('layouts.app')] class extends Component {
 
     public function revokeTopicApproval(int $projectId): void
     {
+        Gate::authorize('projects.review_topics');
+
         $project = StudentProject::with('topics')->findOrFail($projectId);
+        $this->authorizeInstitution($project->institution_id);
+
+        if ($project->overall_status === StudentProject::STATUS_COMPLETED) {
+            Flux::toast('Cannot revoke topic approval on a completed project.', variant: 'warning');
+
+            return;
+        }
+
         $project->revokeTopicApproval();
         Flux::toast('Topic approval revoked successfully.', variant: 'success');
     }
 
     public function openAssignSupervisor(array $projectIds): void
     {
+        Gate::authorize('projects.assign_supervisors');
+
         $this->selectedProjectIds = $projectIds;
-        $this->assign_supervisor_id = count($projectIds) === 1 
-            ? StudentProject::find($projectIds[0])?->supervisor_id 
-            : null;
+        $singleProject = count($projectIds) === 1 ? StudentProject::find($projectIds[0]) : null;
+        if ($singleProject) {
+            $this->authorizeInstitution($singleProject->institution_id);
+        }
+
+        $this->assign_supervisor_id = $singleProject?->supervisor_id;
         $this->showSupervisorModal = true;
     }
 
     public function assignSupervisor(): void
     {
+        Gate::authorize('projects.assign_supervisors');
+
         $this->validate([
             'assign_supervisor_id' => 'required|exists:staff,id',
         ]);
 
-        $staff = Staff::find($this->assign_supervisor_id);
+        $staff = Staff::findOrFail($this->assign_supervisor_id);
+        $this->authorizeInstitution($staff->institution_id);
 
-        StudentProject::whereIn('id', $this->selectedProjectIds)->each(function ($project) use ($staff) {
-            $isReassignment = $project->supervisor_id && $project->supervisor_id !== $staff->id;
-            $oldName = $project->supervisor ? "{$project->supervisor->first_name} {$project->supervisor->last_name}" : null;
+        $institutionId = $this->resolveInstitutionId();
 
-            $project->update(['supervisor_id' => $staff->id]);
+        StudentProject::whereIn('id', $this->selectedProjectIds)
+            ->when($institutionId !== null, fn ($q) => $q->where('institution_id', $institutionId))
+            ->each(function ($project) use ($staff) {
+                $isReassignment = $project->supervisor_id && (int) $project->supervisor_id !== (int) $staff->id;
+                $oldName = $project->supervisor ? "{$project->supervisor->first_name} {$project->supervisor->last_name}" : null;
 
-            if ($isReassignment) {
-                $project->logActivity('Supervisor Reassigned', "Reassigned from {$oldName} to supervisor {$staff->first_name} {$staff->last_name}");
-            } else {
-                $project->logActivity('Supervisor Assigned', "Assigned to supervisor {$staff->first_name} {$staff->last_name}");
-            }
-        });
+                $project->update(['supervisor_id' => $staff->id]);
+
+                if ($isReassignment) {
+                    $project->logActivity('Supervisor Reassigned', "Reassigned from {$oldName} to supervisor {$staff->first_name} {$staff->last_name}");
+                } else {
+                    $project->logActivity('Supervisor Assigned', "Assigned to supervisor {$staff->first_name} {$staff->last_name}");
+                }
+            });
 
         $this->showSupervisorModal = false;
         $this->selectedProjectIds = [];
@@ -198,30 +281,36 @@ new #[Layout('layouts.app')] class extends Component {
 
     public function with(): array
     {
-        $institutionId = auth()->user()->institution_id;
-        $sessions = ProjectSession::where('institution_id', $institutionId)->latest()->get();
-        $departments = Department::where('institution_id', $institutionId)->get();
+        $institutionId = $this->resolveInstitutionId();
+        $sessions = ProjectSession::when($institutionId !== null, fn ($q) => $q->where('institution_id', $institutionId))->latest()->get();
+        $departments = Department::when($institutionId !== null, fn ($q) => $q->where('institution_id', $institutionId))->get();
         $programs = $this->department_id
             ? Program::where('department_id', $this->department_id)->get()
-            : Program::where('institution_id', $institutionId)->get();
-        $staffMembers = Staff::where('institution_id', $institutionId)->get();
+            : Program::when($institutionId !== null, fn ($q) => $q->where('institution_id', $institutionId))->get();
+        $staffMembers = Staff::when($institutionId !== null, fn ($q) => $q->where('institution_id', $institutionId))->get();
 
-        $session = $this->selectedSessionId ? ProjectSession::find($this->selectedSessionId) : null;
+        $session = $this->selectedSessionId
+            ? ProjectSession::when($institutionId !== null, fn ($q) => $q->where('institution_id', $institutionId))->find($this->selectedSessionId)
+            : null;
+
+        $baseSessionProjects = fn () => StudentProject::when($institutionId !== null, fn ($q) => $q->where('institution_id', $institutionId))
+            ->where('project_session_id', $session->id);
 
         $stats = [
-            'total_students' => $session ? StudentProject::where('project_session_id', $session->id)->count() : 0,
-            'approved_topics' => $session ? StudentProject::where('project_session_id', $session->id)->whereNotNull('approved_topic_id')->count() : 0,
-            'unassigned_supervisor' => $session ? StudentProject::where('project_session_id', $session->id)->whereNull('supervisor_id')->count() : 0,
-            'completed' => $session ? StudentProject::where('project_session_id', $session->id)->where('overall_status', 'Completed')->count() : 0,
+            'total_students' => $session ? $baseSessionProjects()->count() : 0,
+            'approved_topics' => $session ? $baseSessionProjects()->whereNotNull('approved_topic_id')->count() : 0,
+            'unassigned_supervisor' => $session ? $baseSessionProjects()->whereNull('supervisor_id')->count() : 0,
+            'completed' => $session ? $baseSessionProjects()->where('overall_status', StudentProject::STATUS_COMPLETED)->count() : 0,
         ];
 
         // Matrix Query
-        $projectsQuery = StudentProject::with(['student', 'department', 'program', 'supervisor', 'approvedTopic', 'currentStage'])
-            ->when($this->selectedSessionId, fn($q) => $q->where('project_session_id', $this->selectedSessionId))
-            ->when($this->department_id, fn($q) => $q->where('department_id', $this->department_id))
-            ->when($this->program_id, fn($q) => $q->where('program_id', $this->program_id))
-            ->when($this->supervisor_id, fn($q) => $q->where('supervisor_id', $this->supervisor_id))
-            ->when($this->status_filter, fn($q) => $q->where('overall_status', $this->status_filter))
+        $projectsQuery = StudentProject::with(['student', 'department', 'program', 'supervisor', 'approvedTopic', 'currentStage', 'topics'])
+            ->when($institutionId !== null, fn ($q) => $q->where('institution_id', $institutionId))
+            ->when($this->selectedSessionId, fn ($q) => $q->where('project_session_id', $this->selectedSessionId))
+            ->when($this->department_id, fn ($q) => $q->where('department_id', $this->department_id))
+            ->when($this->program_id, fn ($q) => $q->where('program_id', $this->program_id))
+            ->when($this->supervisor_id, fn ($q) => $q->where('supervisor_id', $this->supervisor_id))
+            ->when($this->status_filter, fn ($q) => $q->where('overall_status', $this->status_filter))
             ->when($this->search, function ($q) {
                 $q->whereHas('student', function ($sq) {
                     $sq->where('first_name', 'like', "%{$this->search}%")
@@ -236,12 +325,12 @@ new #[Layout('layouts.app')] class extends Component {
         $unregisteredStudents = [];
         if ($this->activeTab === 'register' && $session) {
             $registeredIds = StudentProject::where('project_session_id', $session->id)->pluck('student_id');
-            
+
             $unregisteredStudents = Student::with(['department', 'program'])
-                ->where('institution_id', $institutionId)
+                ->when($institutionId !== null, fn ($q) => $q->where('institution_id', $institutionId))
                 ->whereNotIn('id', $registeredIds)
-                ->when($this->department_id, fn($q) => $q->whereHas('program', fn($pq) => $pq->where('department_id', $this->department_id)))
-                ->when($this->program_id, fn($q) => $q->where('program_id', $this->program_id))
+                ->when($this->department_id, fn ($q) => $q->whereHas('program', fn ($pq) => $pq->where('department_id', $this->department_id)))
+                ->when($this->program_id, fn ($q) => $q->where('program_id', $this->program_id))
                 ->when($this->search, function ($q) {
                     $q->where('first_name', 'like', "%{$this->search}%")
                         ->orWhere('last_name', 'like', "%{$this->search}%")
@@ -254,12 +343,13 @@ new #[Layout('layouts.app')] class extends Component {
         $pendingProjectTopics = [];
         if ($this->activeTab === 'topics' && $session) {
             $pendingProjectTopics = StudentProject::with(['student', 'program', 'topics', 'approvedTopic'])
+                ->when($institutionId !== null, fn ($q) => $q->where('institution_id', $institutionId))
                 ->where('project_session_id', $session->id)
-                ->when($this->topic_filter === 'pending', fn($q) => $q->whereNull('approved_topic_id')->whereHas('topics', fn($t) => $t->where('status', 'Submitted')))
-                ->when($this->topic_filter === 'approved', fn($q) => $q->whereNotNull('approved_topic_id'))
-                ->when($this->topic_filter === 'all', fn($q) => $q->has('topics'))
-                ->when($this->department_id, fn($q) => $q->where('department_id', $this->department_id))
-                ->when($this->program_id, fn($q) => $q->where('program_id', $this->program_id))
+                ->when($this->topic_filter === 'pending', fn ($q) => $q->whereNull('approved_topic_id')->whereHas('topics', fn ($t) => $t->whereIn('status', ['Submitted', 'Modification Requested'])))
+                ->when($this->topic_filter === 'approved', fn ($q) => $q->whereNotNull('approved_topic_id'))
+                ->when($this->topic_filter === 'all', fn ($q) => $q->has('topics'))
+                ->when($this->department_id, fn ($q) => $q->where('department_id', $this->department_id))
+                ->when($this->program_id, fn ($q) => $q->where('program_id', $this->program_id))
                 ->when($this->search, function ($q) {
                     $q->whereHas('student', function ($sq) {
                         $sq->where('first_name', 'like', "%{$this->search}%")
@@ -358,7 +448,7 @@ new #[Layout('layouts.app')] class extends Component {
     </div>
 
     <!-- Filters Bar -->
-    <div class="bg-white dark:bg-zinc-900 p-4 rounded-xl border border-gray-200 dark:border-gray-800 mb-6 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+    <div class="bg-white dark:bg-zinc-900 p-4 rounded-xl border border-gray-200 dark:border-gray-800 mb-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <flux:input wire:model.live.debounce.300ms="search" placeholder="Search student name or matric..." icon="magnifying-glass" />
 
         <flux:select wire:model.live="department_id" class="!text-gray-900 dark:!text-white font-semibold">
@@ -376,13 +466,18 @@ new #[Layout('layouts.app')] class extends Component {
         </flux:select>
 
         @if($activeTab === 'matrix')
+            <flux:select wire:model.live="supervisor_id" class="!text-gray-900 dark:!text-white font-semibold">
+                <option value="">All Supervisors</option>
+                @foreach($staffMembers as $stf)
+                    <option value="{{ $stf->id }}">{{ $stf->first_name }} {{ $stf->last_name }}</option>
+                @endforeach
+            </flux:select>
+
             <flux:select wire:model.live="status_filter" class="!text-gray-900 dark:!text-white font-semibold">
                 <option value="">All Statuses</option>
-                <option value="Topic Pending">Topic Pending</option>
-                <option value="Topic Approved">Topic Approved</option>
-                <option value="In Progress">In Progress</option>
-                <option value="Corrections Required">Corrections Required</option>
-                <option value="Completed">Completed</option>
+                @foreach(\App\Models\StudentProject::ALL_STATUSES as $statusOption)
+                    <option value="{{ $statusOption }}">{{ $statusOption }}</option>
+                @endforeach
             </flux:select>
         @endif
     </div>
@@ -416,7 +511,7 @@ new #[Layout('layouts.app')] class extends Component {
                                     <span class="px-2.5 py-1 text-xs font-bold text-gray-800 dark:text-gray-200 bg-gray-100 dark:bg-zinc-800 rounded border border-gray-200 dark:border-gray-700 inline-block">
                                         {{ $proj->program->acronym ?? $proj->program->name }}
                                     </span>
-                                    <div class="text-xs text-gray-400 mt-1">{{ $proj->department->name }}</div>
+                                    <div class="text-xs text-gray-400 mt-1">{{ $proj->department?->name ?? 'N/A' }}</div>
                                 </div>
                             </flux:table.cell>
 
@@ -424,14 +519,16 @@ new #[Layout('layouts.app')] class extends Component {
                                 <div class="max-w-xs text-xs truncate font-medium text-gray-900 dark:text-gray-200">
                                     {{ $proj->approvedTopic?->topic_title ?: 'Awaiting Approval' }}
                                 </div>
-                                @if($proj->topics->isNotEmpty())
-                                    <div class="mt-1">
-                                        <button wire:click="openProjectTopicsReview({{ $proj->id }})" class="text-[11px] text-indigo-600 dark:text-indigo-400 font-medium hover:underline flex items-center gap-0.5">
-                                            <flux:icon.pencil-square class="w-3 h-3" />
-                                            <span>{{ $proj->approved_topic_id ? 'Change / Revoke' : 'Review Topics' }}</span>
-                                        </button>
-                                    </div>
-                                @endif
+                                @can('projects.review_topics')
+                                    @if($proj->topics->isNotEmpty() && $proj->overall_status !== \App\Models\StudentProject::STATUS_COMPLETED)
+                                        <div class="mt-1">
+                                            <button wire:click="openProjectTopicsReview({{ $proj->id }})" class="text-[11px] text-indigo-600 dark:text-indigo-400 font-medium hover:underline flex items-center gap-0.5">
+                                                <flux:icon.pencil-square class="w-3 h-3" />
+                                                <span>{{ $proj->approved_topic_id ? 'Change / Revoke' : 'Review Topics' }}</span>
+                                            </button>
+                                        </div>
+                                    @endif
+                                @endcan
                             </flux:table.cell>
 
                             <flux:table.cell>
@@ -440,15 +537,21 @@ new #[Layout('layouts.app')] class extends Component {
                                         <span class="text-xs font-medium text-gray-800 dark:text-gray-200">
                                             {{ $proj->supervisor->first_name }} {{ $proj->supervisor->last_name }}
                                         </span>
-                                        <button wire:click="openAssignSupervisor([{{ $proj->id }}])" title="Change / Reassign Supervisor" class="text-xs text-indigo-600 dark:text-indigo-400 font-medium hover:underline flex items-center gap-0.5 shrink-0">
-                                            <flux:icon.pencil-square class="w-3.5 h-3.5" />
-                                            <span>Change</span>
-                                        </button>
+                                        @can('projects.assign_supervisors')
+                                            <button wire:click="openAssignSupervisor([{{ $proj->id }}])" title="Change / Reassign Supervisor" class="text-xs text-indigo-600 dark:text-indigo-400 font-medium hover:underline flex items-center gap-0.5 shrink-0">
+                                                <flux:icon.pencil-square class="w-3.5 h-3.5" />
+                                                <span>Change</span>
+                                            </button>
+                                        @endcan
                                     </div>
                                 @else
-                                    <button wire:click="openAssignSupervisor([{{ $proj->id }}])" class="text-xs text-amber-600 dark:text-amber-400 font-medium hover:underline flex items-center gap-1">
-                                        <flux:icon.user-plus class="w-3.5 h-3.5" /> Assign
-                                    </button>
+                                    @can('projects.assign_supervisors')
+                                        <button wire:click="openAssignSupervisor([{{ $proj->id }}])" class="text-xs text-amber-600 dark:text-amber-400 font-medium hover:underline flex items-center gap-1">
+                                            <flux:icon.user-plus class="w-3.5 h-3.5" /> Assign
+                                        </button>
+                                    @else
+                                        <span class="text-xs text-gray-400">Unassigned</span>
+                                    @endcan
                                 @endif
                             </flux:table.cell>
 

@@ -1,13 +1,14 @@
 <?php
 
+use App\Models\ProjectSubmission;
+use App\Models\Staff;
+use App\Models\StudentProject;
+use Flux\Flux;
+use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 use Livewire\WithPagination;
-use App\Models\Staff;
-use App\Models\StudentProject;
-use App\Models\ProjectSubmission;
-use Flux\Flux;
 
 new #[Layout('layouts.app')] class extends Component {
     use WithFileUploads, WithPagination;
@@ -22,8 +23,47 @@ new #[Layout('layouts.app')] class extends Component {
     public ?string $supervisor_feedback = null;
     public $supervisor_file = null;
 
+    protected function resolveSupervisorStaff(): ?Staff
+    {
+        $user = auth()->user();
+
+        return Staff::where('email', $user->email)
+            ->when($user->institution_id, fn ($q) => $q->where('institution_id', $user->institution_id))
+            ->first();
+    }
+
+    protected function authorizeSubmissionOwnership(ProjectSubmission $submission): void
+    {
+        Gate::authorize('projects.supervise');
+
+        $staff = $this->resolveSupervisorStaff();
+        $project = $submission->studentProject;
+
+        if (! $staff || ! $project || (int) $project->supervisor_id !== (int) $staff->id) {
+            abort(403, __('Unauthorized. You are not the assigned supervisor for this project.'));
+        }
+
+        if (auth()->user()->institution_id && (int) $project->institution_id !== (int) auth()->user()->institution_id) {
+            abort(403, __('Unauthorized. This project belongs to another institution.'));
+        }
+    }
+
+    public function updatedStatusFilter(): void
+    {
+        $this->resetPage();
+    }
+
     public function openReview(ProjectSubmission $submission): void
     {
+        $submission->loadMissing('studentProject');
+        $this->authorizeSubmissionOwnership($submission);
+
+        if ($submission->status !== 'Submitted') {
+            Flux::toast('This submission has already been reviewed.', variant: 'warning');
+
+            return;
+        }
+
         $this->reviewSubmissionId = $submission->id;
         $this->review_status = 'Approved';
         $this->supervisor_feedback = '';
@@ -39,9 +79,20 @@ new #[Layout('layouts.app')] class extends Component {
             'supervisor_file' => 'nullable|file|mimes:pdf,doc,docx,zip,rar|max:10240',
         ]);
 
-        if (! $this->reviewSubmissionId) return;
+        if (! $this->reviewSubmissionId) {
+            return;
+        }
 
-        $submission = ProjectSubmission::with(['studentProject', 'stage'])->findOrFail($this->reviewSubmissionId);
+        $submission = ProjectSubmission::with(['studentProject.projectSession', 'stage'])->findOrFail($this->reviewSubmissionId);
+        $this->authorizeSubmissionOwnership($submission);
+
+        if ($submission->status !== 'Submitted') {
+            Flux::toast('This submission has already been reviewed.', variant: 'warning');
+            $this->showReviewModal = false;
+
+            return;
+        }
+
         $project = $submission->studentProject;
 
         $filePath = null;
@@ -58,24 +109,21 @@ new #[Layout('layouts.app')] class extends Component {
         ]);
 
         if ($this->review_status === 'Approved') {
-            // Move project to next stage if available
-            $currentStageOrder = $submission->stage->stage_order;
-            $nextStage = $project->projectSession->stages()
-                ->where('stage_order', '>', $currentStageOrder)
-                ->orderBy('stage_order')
-                ->first();
+            // Supersede any older unreviewed submissions for the same project stage
+            ProjectSubmission::where('student_project_id', $project->id)
+                ->where('stage_id', $submission->stage_id)
+                ->where('id', '!=', $submission->id)
+                ->where('status', 'Submitted')
+                ->update(['status' => 'Superseded']);
 
-            if ($nextStage) {
-                $project->update([
-                    'current_stage_id' => $nextStage->id,
-                    'overall_status' => 'In Progress',
-                ]);
-            }
+            $project->update([
+                'overall_status' => StudentProject::STATUS_IN_PROGRESS,
+            ]);
 
             $project->updateProgress();
             $project->logActivity('Stage Approved', "Stage '{$submission->stage->title}' approved by supervisor.");
         } else {
-            $project->update(['overall_status' => 'Corrections Required']);
+            $project->update(['overall_status' => StudentProject::STATUS_CORRECTIONS_REQUIRED]);
             $project->logActivity('Corrections Requested', "Corrections requested for stage '{$submission->stage->title}'. Feedback: {$this->supervisor_feedback}");
         }
 
@@ -86,13 +134,13 @@ new #[Layout('layouts.app')] class extends Component {
     public function with(): array
     {
         $user = auth()->user();
-        $staff = Staff::where('email', $user->email)->first();
-
+        $staff = $this->resolveSupervisorStaff();
         $staffId = $staff?->id;
 
         $projects = StudentProject::with(['student', 'program', 'approvedTopic', 'currentStage', 'submissions'])
-            ->when($staffId, fn($q) => $q->where('supervisor_id', $staffId))
-            ->when($this->status_filter, fn($q) => $q->where('overall_status', $this->status_filter))
+            ->when($staffId, fn ($q) => $q->where('supervisor_id', $staffId), fn ($q) => $q->whereRaw('1 = 0'))
+            ->when($user->institution_id, fn ($q) => $q->where('institution_id', $user->institution_id))
+            ->when($this->status_filter, fn ($q) => $q->where('overall_status', $this->status_filter))
             ->when($this->search, function ($q) {
                 $q->whereHas('student', function ($sq) {
                     $sq->where('first_name', 'like', "%{$this->search}%")
@@ -104,7 +152,12 @@ new #[Layout('layouts.app')] class extends Component {
             ->paginate(12);
 
         $pendingSubmissions = ProjectSubmission::with(['studentProject.student', 'stage'])
-            ->whereHas('studentProject', fn($q) => $q->where('supervisor_id', $staffId))
+            ->when($staffId, function ($q) use ($staffId, $user) {
+                $q->whereHas('studentProject', function ($pq) use ($staffId, $user) {
+                    $pq->where('supervisor_id', $staffId)
+                        ->when($user->institution_id, fn ($iq) => $iq->where('institution_id', $user->institution_id));
+                });
+            }, fn ($q) => $q->whereRaw('1 = 0'))
             ->where('status', 'Submitted')
             ->latest()
             ->get();
@@ -121,7 +174,13 @@ new #[Layout('layouts.app')] class extends Component {
             <p class="mt-1 text-xs sm:text-sm text-gray-500 dark:text-gray-400">Review student chapter submissions, provide annotated feedback, and track stage approvals.</p>
         </div>
 
-        <div class="flex items-center gap-3 w-full sm:w-auto">
+        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto">
+            <flux:select wire:model.live="status_filter" class="w-full sm:w-52 !text-gray-900 dark:!text-white font-semibold">
+                <option value="">All Statuses</option>
+                @foreach(\App\Models\StudentProject::ALL_STATUSES as $statusOption)
+                    <option value="{{ $statusOption }}">{{ $statusOption }}</option>
+                @endforeach
+            </flux:select>
             <flux:input wire:model.live.debounce.300ms="search" placeholder="Search supervisee..." icon="magnifying-glass" class="w-full sm:w-64" />
         </div>
     </div>

@@ -13,12 +13,17 @@ use App\Models\Staff;
 use App\Models\Student;
 use App\Models\StudentProject;
 use App\Models\User;
+use Database\Seeders\RbacSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    $this->seed(RbacSeeder::class);
+
     $this->institution = Institution::create(['name' => 'College of Health Sciences', 'acronym' => 'CHS']);
     $this->academicSession = AcademicSession::create([
         'name' => '2026/2027',
@@ -47,11 +52,15 @@ beforeEach(function () {
         'duration_years' => 3,
     ]);
 
+    $coordinatorRole = Role::where('role_name', 'Project Coordinator')->firstOrFail();
+    $lecturerRole = Role::where('role_name', 'Lecturer')->firstOrFail();
+
     $this->adminUser = User::factory()->create(['institution_id' => $this->institution->id]);
+    $this->adminUser->roles()->sync([$coordinatorRole->role_id]);
 
     $this->staff = Staff::create([
         'institution_id' => $this->institution->id,
-        'department_id' => $this->department->id,
+        'role_id' => $lecturerRole->role_id,
         'first_name' => 'Dr. Paul',
         'last_name' => 'Supervisor',
         'email' => 'paul.supervisor@example.com',
@@ -353,11 +362,12 @@ it('supports in-project communication chat messages and unread tracking', functi
         'message' => 'Hello Dr. Paul, I have uploaded the revised draft.',
     ]);
 
-    // Supervisor opens project and unread messages are marked as read
+    // Supervisor opens chat tab and unread messages are marked as read
     expect($project->unreadMessagesCountForUser($this->supervisorUser->id))->toBe(1);
 
     Livewire::actingAs($this->supervisorUser)
-        ->test('pages::cms.projects.show', ['project' => $project]);
+        ->test('pages::cms.projects.show', ['project' => $project])
+        ->set('activeTab', 'chat');
 
     $project->refresh();
     expect($project->unreadMessagesCountForUser($this->supervisorUser->id))->toBe(0);
@@ -535,4 +545,279 @@ it('allows coordinator to change and revoke topic approval in project workspace'
     $project->refresh();
     expect($project->approved_topic_id)->toBeNull()
         ->and($project->overall_status)->toBe('Topic Pending');
+});
+
+it('enforces strict RBAC separating Lecturer supervisors from Coordinator actions', function () {
+    $student = Student::create([
+        'institution_id' => $this->institution->id,
+        'program_id' => $this->program2Yr->id,
+        'first_name' => 'Rbac',
+        'last_name' => 'Student',
+        'email' => 'rbac.student@example.com',
+        'admission_year' => 2025,
+        'entry_level' => 100,
+    ]);
+
+    $project = StudentProject::create([
+        'institution_id' => $this->institution->id,
+        'project_session_id' => $this->projectSession->id,
+        'student_id' => $student->id,
+        'department_id' => $this->department->id,
+        'program_id' => $this->program2Yr->id,
+        'supervisor_id' => $this->staff->id,
+        'overall_status' => StudentProject::STATUS_TOPIC_PENDING,
+    ]);
+
+    $topic = ProjectTopic::create([
+        'student_project_id' => $project->id,
+        'topic_title' => 'Lecturer Cannot Approve Me',
+        'topic_order' => 1,
+        'status' => 'Submitted',
+    ]);
+
+    // Lecturer does NOT have projects.view and cannot access Project Management
+    expect($this->supervisorUser->can('projects.view'))->toBeFalse()
+        ->and($this->supervisorUser->can('projects.supervise'))->toBeTrue();
+
+    $this->actingAs($this->supervisorUser)
+        ->get(route('cms.projects.index'))
+        ->assertForbidden();
+
+    // Even inside their own supervisee's workspace, Lecturer cannot approve topics or reassign supervisors
+    Livewire::actingAs($this->supervisorUser)
+        ->test('pages::cms.projects.show', ['project' => $project])
+        ->call('approveSpecificTopic', $topic->id)
+        ->assertForbidden();
+
+    Livewire::actingAs($this->supervisorUser)
+        ->test('pages::cms.projects.show', ['project' => $project])
+        ->set('assign_supervisor_id', $this->staff->id)
+        ->call('assignSupervisor')
+        ->assertForbidden();
+
+    expect($project->fresh()->approved_topic_id)->toBeNull();
+});
+
+it('isolates my-supervisions when staff record is missing and blocks reviewing unassigned supervisees', function () {
+    $student = Student::create([
+        'institution_id' => $this->institution->id,
+        'program_id' => $this->program2Yr->id,
+        'first_name' => 'Scoped',
+        'last_name' => 'Student',
+        'email' => 'scoped.student@example.com',
+        'admission_year' => 2025,
+        'entry_level' => 100,
+    ]);
+
+    $project = StudentProject::create([
+        'institution_id' => $this->institution->id,
+        'project_session_id' => $this->projectSession->id,
+        'student_id' => $student->id,
+        'department_id' => $this->department->id,
+        'program_id' => $this->program2Yr->id,
+        'supervisor_id' => $this->staff->id,
+        'overall_status' => StudentProject::STATUS_IN_PROGRESS,
+    ]);
+
+    $submission = ProjectSubmission::create([
+        'student_project_id' => $project->id,
+        'stage_id' => $this->stage2->id,
+        'version_number' => 1,
+        'file_path' => 'project_submissions/ch1.pdf',
+        'file_original_name' => 'ch1.pdf',
+        'status' => 'Submitted',
+    ]);
+
+    // A Lecturer user with NO Staff record must see zero supervisees (no leak)
+    $lecturerRole = Role::where('role_name', 'Lecturer')->firstOrFail();
+    $orphanLecturer = User::factory()->create([
+        'institution_id' => $this->institution->id,
+        'email' => 'orphan.lecturer@example.com',
+    ]);
+    $orphanLecturer->roles()->sync([$lecturerRole->role_id]);
+
+    Livewire::actingAs($orphanLecturer)
+        ->test('lecturer.projects.my-supervisions')
+        ->assertDontSee('Scoped Student');
+
+    // Another Lecturer (not assigned to this project) cannot review the submission
+    $otherStaff = Staff::create([
+        'institution_id' => $this->institution->id,
+        'role_id' => $lecturerRole->role_id,
+        'first_name' => 'Other',
+        'last_name' => 'Lecturer',
+        'email' => 'other.lecturer@example.com',
+        'staff_number' => 'STF/2026/099',
+        'designation' => 'Lecturer',
+    ]);
+    $otherUser = User::where('email', 'other.lecturer@example.com')->firstOrFail();
+
+    Livewire::actingAs($otherUser)
+        ->test('lecturer.projects.my-supervisions')
+        ->call('openReview', $submission->id)
+        ->assertForbidden();
+});
+
+it('auto-satisfies stage 1 on topic approval, enforces strict sequential uploads, locks approved topics, and reaches Completed at 100%', function () {
+    Storage::fake('public');
+
+    $student = Student::create([
+        'institution_id' => $this->institution->id,
+        'program_id' => $this->program2Yr->id,
+        'first_name' => 'Flow',
+        'last_name' => 'Student',
+        'email' => 'flow.student@example.com',
+        'admission_year' => 2025,
+        'entry_level' => 100,
+    ]);
+    $studentUser = User::where('email', $student->email)->firstOrFail();
+
+    $project = StudentProject::create([
+        'institution_id' => $this->institution->id,
+        'project_session_id' => $this->projectSession->id,
+        'student_id' => $student->id,
+        'department_id' => $this->department->id,
+        'program_id' => $this->program2Yr->id,
+        'current_stage_id' => $this->stage1->id,
+        'overall_status' => StudentProject::STATUS_TOPIC_PENDING,
+    ]);
+
+    $topic = ProjectTopic::create([
+        'student_project_id' => $project->id,
+        'topic_title' => 'Approved Research Topic',
+        'topic_order' => 1,
+        'status' => 'Submitted',
+    ]);
+
+    // 1. Coordinator requests topic revision -> distinct 'Topic Revision Required' status
+    $project->requestTopicModification('Clarify scope');
+    expect($project->fresh()->overall_status)->toBe(StudentProject::STATUS_TOPIC_REVISION);
+
+    // 2. Coordinator approves topic -> Stage 1 satisfied (50% of 2 stages), advances to Stage 2
+    $project->approveTopic($topic->id);
+    $project->refresh();
+    expect($project->overall_status)->toBe(StudentProject::STATUS_TOPIC_APPROVED)
+        ->and($project->progress_percentage)->toBe(50)
+        ->and($project->current_stage_id)->toBe($this->stage2->id);
+
+    // 3. Student cannot resubmit topics after approval (prevents split-brain)
+    Livewire::actingAs($studentUser)
+        ->test('student.projects.index')
+        ->set('topic_1', 'Attempted Replacement Topic')
+        ->call('submitTopics');
+
+    expect($project->fresh()->overall_status)->toBe(StudentProject::STATUS_TOPIC_APPROVED)
+        ->and($project->topics()->count())->toBe(1);
+
+    // 4. Student cannot upload chapters before a supervisor is assigned
+    Livewire::actingAs($studentUser)
+        ->test('student.projects.index')
+        ->set('selected_stage_id', $this->stage2->id)
+        ->set('submission_file', UploadedFile::fake()->create('ch1.pdf', 100, 'application/pdf'))
+        ->call('uploadChapterSubmission');
+
+    expect($project->submissions()->count())->toBe(0);
+
+    // 5. Assign supervisor, then student uploads Stage 2 -> allowed; duplicate pending upload blocked
+    $project->update(['supervisor_id' => $this->staff->id]);
+
+    Livewire::actingAs($studentUser)
+        ->test('student.projects.index')
+        ->set('selected_stage_id', $this->stage2->id)
+        ->set('submission_file', UploadedFile::fake()->create('ch1-v1.pdf', 100, 'application/pdf'))
+        ->call('uploadChapterSubmission');
+
+    expect($project->submissions()->count())->toBe(1);
+
+    // Duplicate upload while v1 is still Submitted is blocked
+    Livewire::actingAs($studentUser)
+        ->test('student.projects.index')
+        ->set('selected_stage_id', $this->stage2->id)
+        ->set('submission_file', UploadedFile::fake()->create('ch1-v2.pdf', 100, 'application/pdf'))
+        ->call('uploadChapterSubmission');
+
+    expect($project->submissions()->count())->toBe(1);
+
+    // 6. Supervisor approves Stage 2 -> reaches 100% and Completed with completed_at set
+    $sub = $project->submissions()->firstOrFail();
+
+    Livewire::actingAs($this->supervisorUser)
+        ->test('lecturer.projects.my-supervisions')
+        ->call('openReview', $sub->id)
+        ->set('review_status', 'Approved')
+        ->call('submitReview');
+
+    $project->refresh();
+    expect($project->progress_percentage)->toBe(100)
+        ->and($project->overall_status)->toBe(StudentProject::STATUS_COMPLETED)
+        ->and($project->completed_at)->not->toBeNull();
+});
+
+it('reconciles split-brain topics, stale pending submissions, and stuck progress via artisan command', function () {
+    $student = Student::create([
+        'institution_id' => $this->institution->id,
+        'program_id' => $this->program2Yr->id,
+        'first_name' => 'Reconcile',
+        'last_name' => 'Student',
+        'email' => 'reconcile.student@example.com',
+        'admission_year' => 2025,
+        'entry_level' => 100,
+    ]);
+
+    $project = StudentProject::create([
+        'institution_id' => $this->institution->id,
+        'project_session_id' => $this->projectSession->id,
+        'student_id' => $student->id,
+        'department_id' => $this->department->id,
+        'program_id' => $this->program2Yr->id,
+        'supervisor_id' => $this->staff->id,
+        'current_stage_id' => $this->stage1->id,
+        'overall_status' => StudentProject::STATUS_TOPIC_PENDING,
+        'progress_percentage' => 50,
+    ]);
+
+    $approvedTopic = ProjectTopic::create([
+        'student_project_id' => $project->id,
+        'topic_title' => 'Original Approved Topic',
+        'topic_order' => 1,
+        'status' => 'Approved',
+    ]);
+    $project->update(['approved_topic_id' => $approvedTopic->id]);
+
+    // Simulate split-brain stale submitted topic + stale pending submission behind approved stage 2
+    ProjectTopic::create([
+        'student_project_id' => $project->id,
+        'topic_title' => 'Stale Resubmitted Topic',
+        'topic_order' => 1,
+        'status' => 'Submitted',
+    ]);
+
+    $staleSub = ProjectSubmission::create([
+        'student_project_id' => $project->id,
+        'stage_id' => $this->stage2->id,
+        'version_number' => 1,
+        'file_path' => 'project_submissions/v1.pdf',
+        'file_original_name' => 'v1.pdf',
+        'status' => 'Submitted',
+    ]);
+
+    ProjectSubmission::create([
+        'student_project_id' => $project->id,
+        'stage_id' => $this->stage2->id,
+        'version_number' => 2,
+        'file_path' => 'project_submissions/v2.pdf',
+        'file_original_name' => 'v2.pdf',
+        'status' => 'Approved',
+    ]);
+
+    $this->artisan('projects:reconcile-statuses')->assertSuccessful();
+
+    $project->refresh();
+    $staleSub->refresh();
+
+    expect($project->topics()->count())->toBe(1)
+        ->and($staleSub->status)->toBe('Superseded')
+        ->and($project->progress_percentage)->toBe(100)
+        ->and($project->overall_status)->toBe(StudentProject::STATUS_COMPLETED)
+        ->and($project->completed_at)->not->toBeNull();
 });

@@ -34,12 +34,12 @@ new #[Layout('layouts.guest')] class extends Component {
         $supervisor = $this->supervisor_id ? Staff::find($this->supervisor_id) : null;
 
         $projects = StudentProject::with(['student', 'department', 'program', 'supervisor', 'approvedTopic', 'currentStage'])
-            ->where('institution_id', $institution->id)
-            ->when($this->session_id, fn($q) => $q->where('project_session_id', $this->session_id))
-            ->when($this->dept_id, fn($q) => $q->where('department_id', $this->dept_id))
-            ->when($this->prog_id, fn($q) => $q->where('program_id', $this->prog_id))
-            ->when($this->supervisor_id, fn($q) => $q->where('supervisor_id', $this->supervisor_id))
-            ->when($this->status, fn($q) => $q->where('overall_status', $this->status))
+            ->when($institution?->id, fn ($q) => $q->where('institution_id', $institution->id))
+            ->when($this->session_id, fn ($q) => $q->where('project_session_id', $this->session_id))
+            ->when($this->dept_id, fn ($q) => $q->where('department_id', $this->dept_id))
+            ->when($this->prog_id, fn ($q) => $q->where('program_id', $this->prog_id))
+            ->when($this->supervisor_id, fn ($q) => $q->where('supervisor_id', $this->supervisor_id))
+            ->when($this->status, fn ($q) => $q->where('overall_status', $this->status))
             ->get();
 
         return compact('institution', 'session', 'department', 'program', 'supervisor', 'projects');
@@ -50,7 +50,7 @@ new #[Layout('layouts.guest')] class extends Component {
 <div class="max-w-5xl mx-auto p-8 bg-white text-gray-900 min-h-screen">
     <!-- Header -->
     <div class="text-center border-b pb-6 mb-6">
-        <h1 class="text-2xl font-bold uppercase tracking-wide">{{ $institution->name }}</h1>
+        <h1 class="text-2xl font-bold uppercase tracking-wide">{{ $institution?->name ?? config('app.name') }}</h1>
         <h2 class="text-lg font-semibold text-gray-700 mt-1">ACADEMIC PROJECT SUPERVISION & MONITORING REPORT</h2>
         <p class="text-xs text-gray-500 mt-1">Generated Date: {{ now()->format('F d, Y h:i A') }}</p>
     </div>
@@ -58,7 +58,7 @@ new #[Layout('layouts.guest')] class extends Component {
     <!-- Metadata Grid -->
     <div class="grid grid-cols-2 gap-4 text-xs mb-6 p-4 bg-gray-50 border rounded-lg">
         <div>
-            <span class="font-bold">Project Session:</span> {{ $session ? $session->title : 'All Active Sessions' }}
+            <span class="font-bold">Project Session:</span> {{ $session ? $session->title : 'All Sessions' }}
         </div>
         <div>
             <span class="font-bold">Department:</span> {{ $department ? $department->name : 'All Departments' }}

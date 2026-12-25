@@ -1,13 +1,15 @@
 <?php
 
+use App\Models\AcademicSession;
+use App\Models\ProjectSession;
+use App\Models\ProjectSessionStage;
+use App\Models\Staff;
+use App\Models\StudentProject;
+use Flux\Flux;
+use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 use Livewire\WithPagination;
-use App\Models\ProjectSession;
-use App\Models\ProjectSessionStage;
-use App\Models\AcademicSession;
-use App\Models\Staff;
-use Flux\Flux;
 
 new #[Layout('layouts.app')] class extends Component {
     use WithPagination;
@@ -40,34 +42,54 @@ new #[Layout('layouts.app')] class extends Component {
     public ?int $deleteItemId = null;
     public string $deleteItemTitle = '';
 
+    protected function resolveInstitutionId(): ?int
+    {
+        return auth()->user()->institution_id ? (int) auth()->user()->institution_id : null;
+    }
+
+    protected function authorizeInstitution(?int $recordInstitutionId): void
+    {
+        $institutionId = $this->resolveInstitutionId();
+        if ($institutionId !== null && (int) $recordInstitutionId !== $institutionId) {
+            abort(403, __('Unauthorized. This session belongs to another institution.'));
+        }
+    }
+
     public function mount(): void
     {
-        $institutionId = auth()->user()->institution_id;
-        $activeSession = ProjectSession::where('institution_id', $institutionId)
+        Gate::authorize('projects.manage_sessions');
+
+        $institutionId = $this->resolveInstitutionId();
+        $activeSession = ProjectSession::when($institutionId !== null, fn ($q) => $q->where('institution_id', $institutionId))
             ->where('status', 'Active')
             ->first();
 
         if ($activeSession) {
             $this->selectedSessionId = $activeSession->id;
         } else {
-            $first = ProjectSession::where('institution_id', $institutionId)->first();
+            $first = ProjectSession::when($institutionId !== null, fn ($q) => $q->where('institution_id', $institutionId))->first();
             $this->selectedSessionId = $first?->id;
         }
     }
 
     public function selectSession(int $id): void
     {
-        $this->selectedSessionId = $id;
+        $session = ProjectSession::findOrFail($id);
+        $this->authorizeInstitution($session->institution_id);
+        $this->selectedSessionId = $session->id;
     }
 
     public function configureStages(ProjectSession $session): void
     {
+        Gate::authorize('projects.manage_sessions');
+        $this->authorizeInstitution($session->institution_id);
         $this->selectedSessionId = $session->id;
         $this->showStagesConfigModal = true;
     }
 
     public function openNewSessionModal(): void
     {
+        Gate::authorize('projects.manage_sessions');
         $this->editingSessionId = null;
         $this->title = '';
         $this->academic_session_id = AcademicSession::where('status', 'active')->first()?->id ?? AcademicSession::first()?->id;
@@ -81,6 +103,8 @@ new #[Layout('layouts.app')] class extends Component {
 
     public function editSession(ProjectSession $session): void
     {
+        Gate::authorize('projects.manage_sessions');
+        $this->authorizeInstitution($session->institution_id);
         $this->editingSessionId = $session->id;
         $this->title = $session->title;
         $this->academic_session_id = $session->academic_session_id;
@@ -94,6 +118,8 @@ new #[Layout('layouts.app')] class extends Component {
 
     public function saveSession(): void
     {
+        Gate::authorize('projects.manage_sessions');
+
         $this->validate([
             'title' => 'required|string|max:255',
             'academic_session_id' => 'required|exists:academic_sessions,id',
@@ -104,7 +130,12 @@ new #[Layout('layouts.app')] class extends Component {
             'description' => 'nullable|string',
         ]);
 
-        $institutionId = auth()->user()->institution_id;
+        $institutionId = $this->resolveInstitutionId();
+
+        if ($this->editingSessionId) {
+            $existing = ProjectSession::findOrFail($this->editingSessionId);
+            $this->authorizeInstitution($existing->institution_id);
+        }
 
         $session = ProjectSession::updateOrCreate(
             ['id' => $this->editingSessionId],
@@ -149,12 +180,16 @@ new #[Layout('layouts.app')] class extends Component {
 
     public function openNewStageModal(): void
     {
+        Gate::authorize('projects.manage_sessions');
+
         if (! $this->selectedSessionId) {
             Flux::toast('Please select or create a project session first.', variant: 'warning');
+
             return;
         }
 
-        $session = ProjectSession::find($this->selectedSessionId);
+        $session = ProjectSession::findOrFail($this->selectedSessionId);
+        $this->authorizeInstitution($session->institution_id);
         $nextOrder = ($session->stages()->max('stage_order') ?? 0) + 1;
 
         $this->editingStageId = null;
@@ -167,6 +202,9 @@ new #[Layout('layouts.app')] class extends Component {
 
     public function editStage(ProjectSessionStage $stage): void
     {
+        Gate::authorize('projects.manage_sessions');
+        $this->authorizeInstitution($stage->projectSession?->institution_id);
+
         $this->editingStageId = $stage->id;
         $this->stage_title = $stage->title;
         $this->stage_order = $stage->stage_order;
@@ -177,6 +215,8 @@ new #[Layout('layouts.app')] class extends Component {
 
     public function saveStage(): void
     {
+        Gate::authorize('projects.manage_sessions');
+
         $this->validate([
             'stage_title' => 'required|string|max:255',
             'stage_order' => 'required|integer|min:1',
@@ -184,10 +224,18 @@ new #[Layout('layouts.app')] class extends Component {
             'stage_deadline' => 'nullable|date',
         ]);
 
+        $session = ProjectSession::findOrFail($this->selectedSessionId);
+        $this->authorizeInstitution($session->institution_id);
+
+        if ($this->editingStageId) {
+            $existingStage = ProjectSessionStage::findOrFail($this->editingStageId);
+            $this->authorizeInstitution($existingStage->projectSession?->institution_id);
+        }
+
         ProjectSessionStage::updateOrCreate(
             ['id' => $this->editingStageId],
             [
-                'project_session_id' => $this->selectedSessionId,
+                'project_session_id' => $session->id,
                 'title' => $this->stage_title,
                 'stage_order' => $this->stage_order,
                 'description' => $this->stage_description,
@@ -195,12 +243,16 @@ new #[Layout('layouts.app')] class extends Component {
             ]
         );
 
+        StudentProject::where('project_session_id', $session->id)->each(fn (StudentProject $p) => $p->updateProgress());
+
         $this->showStageModal = false;
         Flux::toast('Project stage saved successfully.', variant: 'success');
     }
 
     public function confirmDeleteSession(ProjectSession $session): void
     {
+        Gate::authorize('projects.manage_sessions');
+        $this->authorizeInstitution($session->institution_id);
         $this->deleteItemType = 'session';
         $this->deleteItemId = $session->id;
         $this->deleteItemTitle = $session->title;
@@ -209,6 +261,8 @@ new #[Layout('layouts.app')] class extends Component {
 
     public function confirmDeleteStage(ProjectSessionStage $stage): void
     {
+        Gate::authorize('projects.manage_sessions');
+        $this->authorizeInstitution($stage->projectSession?->institution_id);
         $this->deleteItemType = 'stage';
         $this->deleteItemId = $stage->id;
         $this->deleteItemTitle = $stage->title;
@@ -217,16 +271,27 @@ new #[Layout('layouts.app')] class extends Component {
 
     public function deleteConfirmed(): void
     {
-        if (! $this->deleteItemId) return;
+        Gate::authorize('projects.manage_sessions');
+
+        if (! $this->deleteItemId) {
+            return;
+        }
 
         if ($this->deleteItemType === 'session') {
-            ProjectSession::destroy($this->deleteItemId);
+            $session = ProjectSession::findOrFail($this->deleteItemId);
+            $this->authorizeInstitution($session->institution_id);
+            $session->delete();
             if ($this->selectedSessionId === $this->deleteItemId) {
-                $this->selectedSessionId = ProjectSession::where('institution_id', auth()->user()->institution_id)->first()?->id;
+                $institutionId = $this->resolveInstitutionId();
+                $this->selectedSessionId = ProjectSession::when($institutionId !== null, fn ($q) => $q->where('institution_id', $institutionId))->first()?->id;
             }
             Flux::toast('Project session deleted successfully.', variant: 'success');
         } elseif ($this->deleteItemType === 'stage') {
-            ProjectSessionStage::destroy($this->deleteItemId);
+            $stage = ProjectSessionStage::findOrFail($this->deleteItemId);
+            $this->authorizeInstitution($stage->projectSession?->institution_id);
+            $sessionId = $stage->project_session_id;
+            $stage->delete();
+            StudentProject::where('project_session_id', $sessionId)->each(fn (StudentProject $p) => $p->updateProgress());
             Flux::toast('Workflow stage removed successfully.', variant: 'success');
         }
 
@@ -237,18 +302,20 @@ new #[Layout('layouts.app')] class extends Component {
 
     public function with(): array
     {
-        $institutionId = auth()->user()->institution_id;
+        $institutionId = $this->resolveInstitutionId();
         $sessions = ProjectSession::with(['academicSession', 'coordinator', 'stages'])
-            ->where('institution_id', $institutionId)
+            ->when($institutionId !== null, fn ($q) => $q->where('institution_id', $institutionId))
             ->latest()
             ->paginate(15);
 
         $selectedSession = $this->selectedSessionId
-            ? ProjectSession::with(['stages', 'coordinator', 'academicSession'])->find($this->selectedSessionId)
+            ? ProjectSession::with(['stages', 'coordinator', 'academicSession'])
+                ->when($institutionId !== null, fn ($q) => $q->where('institution_id', $institutionId))
+                ->find($this->selectedSessionId)
             : null;
 
         $academicSessions = AcademicSession::orderBy('name', 'desc')->get();
-        $staffMembers = Staff::where('institution_id', $institutionId)->get();
+        $staffMembers = Staff::when($institutionId !== null, fn ($q) => $q->where('institution_id', $institutionId))->get();
 
         return compact('sessions', 'selectedSession', 'academicSessions', 'staffMembers');
     }

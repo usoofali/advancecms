@@ -146,7 +146,7 @@ class StaffDashboard extends Component
 
         $supervisedProjectsCount = (config('modules.academic_projects') && $staff && $user->can('projects.supervise'))
             ? StudentProject::where('supervisor_id', $staff->id)
-                ->whereNotIn('overall_status', ['completed', 'archived'])
+                ->whereNotIn('overall_status', [StudentProject::STATUS_COMPLETED, 'completed', 'archived'])
                 ->count()
             : 0;
 

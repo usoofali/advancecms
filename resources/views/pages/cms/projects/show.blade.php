@@ -1,14 +1,16 @@
 <?php
 
+use App\Models\ProjectMessage;
+use App\Models\ProjectSubmission;
+use App\Models\Staff;
+use App\Models\Student;
+use App\Models\StudentProject;
+use App\Services\PaymentAccessService;
+use Flux\Flux;
+use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 use Livewire\WithFileUploads;
-use App\Models\StudentProject;
-use App\Models\ProjectSubmission;
-use App\Models\ProjectMessage;
-use App\Models\Student;
-use App\Models\Staff;
-use Flux\Flux;
 
 new #[Layout('layouts.app')] class extends Component {
     use WithFileUploads;
@@ -29,26 +31,48 @@ new #[Layout('layouts.app')] class extends Component {
     public string $topic_action = 'Approved';
     public ?string $topic_feedback = null;
 
+    protected function isChatParticipant(StudentProject $project): bool
+    {
+        $user = auth()->user();
+        $student = Student::where('email', $user->email)->first();
+        $isOwner = $student && (int) $project->student_id === (int) $student->id;
+        $isSupervisor = $project->supervisor && strtolower((string) $user->email) === strtolower((string) $project->supervisor->email);
+
+        return $isOwner || $isSupervisor;
+    }
+
     public function mount(StudentProject $project): void
     {
         $user = auth()->user();
         $student = Student::where('email', $user->email)->first();
+        $staff = Staff::where('email', $user->email)->first();
 
-        // Authorization check: User must be admin/coordinator/supervisor OR the owner student
-        $isOwner = $student && $project->student_id === $student->id;
-        $isSupervisor = $project->supervisor && $user->email === $project->supervisor->email;
-        $hasPermission = $user->can('projects.view') || $user->can('projects.supervise') || $user->can('projects.view_dept');
+        $isOwner = $student && (int) $project->student_id === (int) $student->id;
+        $isAssignedSupervisor = $staff && (int) $project->supervisor_id === (int) $staff->id;
+        $canViewAllProjects = $user->can('projects.view');
 
-        if (! $isOwner && ! $isSupervisor && ! $hasPermission) {
+        if (! $isOwner && ! $isAssignedSupervisor && ! $canViewAllProjects) {
             abort(403, 'Unauthorized access to project workspace.');
         }
 
+        if ($user->institution_id && (int) $project->institution_id !== (int) $user->institution_id) {
+            abort(403, 'Unauthorized. This project belongs to another institution.');
+        }
+
+        if ($isOwner && $project->projectSession?->academicSession) {
+            $missing = app(PaymentAccessService::class)->getMissingInvoicesForProjects($student, $project->projectSession->academicSession);
+            if ($missing->isNotEmpty()) {
+                abort(403, 'Project fee payment is required before accessing this project workspace.');
+            }
+        }
+
         $this->projectId = $project->id;
-        $project->markMessagesAsReadForUser($user->id);
     }
 
     public function openAssignSupervisor(): void
     {
+        Gate::authorize('projects.assign_supervisors');
+
         $project = StudentProject::findOrFail($this->projectId);
         $this->assign_supervisor_id = $project->supervisor_id;
         $this->showSupervisorModal = true;
@@ -56,12 +80,18 @@ new #[Layout('layouts.app')] class extends Component {
 
     public function assignSupervisor(): void
     {
+        Gate::authorize('projects.assign_supervisors');
+
         $this->validate([
             'assign_supervisor_id' => 'required|exists:staff,id',
         ]);
 
         $project = StudentProject::findOrFail($this->projectId);
         $staff = Staff::findOrFail($this->assign_supervisor_id);
+
+        if (auth()->user()->institution_id && (int) $staff->institution_id !== (int) auth()->user()->institution_id) {
+            abort(403, 'Unauthorized. Selected supervisor belongs to another institution.');
+        }
 
         $oldName = $project->supervisor ? "{$project->supervisor->first_name} {$project->supervisor->last_name}" : 'Unassigned';
         $project->update(['supervisor_id' => $staff->id]);
@@ -73,6 +103,8 @@ new #[Layout('layouts.app')] class extends Component {
 
     public function openTopicReviewModal(): void
     {
+        Gate::authorize('projects.review_topics');
+
         $project = StudentProject::with(['topics', 'approvedTopic'])->findOrFail($this->projectId);
         $this->selectedTopicIdToApprove = $project->approved_topic_id
             ?? $project->topics()->where('status', 'Submitted')->first()?->id
@@ -84,16 +116,19 @@ new #[Layout('layouts.app')] class extends Component {
 
     public function processTopicReview(): void
     {
-        $user = auth()->user();
-        if (! $user->can('projects.view') && ! $user->can('projects.review_topics')) {
-            abort(403, 'Unauthorized to review or change topics.');
-        }
+        Gate::authorize('projects.review_topics');
 
         $project = StudentProject::with('topics')->findOrFail($this->projectId);
+        if ($project->overall_status === StudentProject::STATUS_COMPLETED) {
+            Flux::toast('Topic changes are not allowed on a completed project.', variant: 'warning');
+
+            return;
+        }
 
         if ($this->topic_action === 'Approved') {
             if (! $this->selectedTopicIdToApprove) {
                 Flux::toast('Please select a topic option to approve.', variant: 'warning');
+
                 return;
             }
 
@@ -104,7 +139,7 @@ new #[Layout('layouts.app')] class extends Component {
             Flux::toast('Topic approval revoked successfully. Reset to topic review.', variant: 'success');
         } else {
             $project->requestTopicModification($this->topic_feedback);
-            Flux::toast('Topic modification requested from student.', variant: 'success');
+            Flux::toast('Topic revision requested from student.', variant: 'success');
         }
 
         $this->showTopicReviewModal = false;
@@ -112,24 +147,30 @@ new #[Layout('layouts.app')] class extends Component {
 
     public function approveSpecificTopic(int $topicId): void
     {
-        $user = auth()->user();
-        if (! $user->can('projects.view') && ! $user->can('projects.review_topics')) {
-            abort(403, 'Unauthorized to approve topics.');
-        }
+        Gate::authorize('projects.review_topics');
 
         $project = StudentProject::with('topics')->findOrFail($this->projectId);
+        if ($project->overall_status === StudentProject::STATUS_COMPLETED) {
+            Flux::toast('Topic changes are not allowed on a completed project.', variant: 'warning');
+
+            return;
+        }
+
         $project->approveTopic($topicId);
         Flux::toast('Selected topic approved successfully.', variant: 'success');
     }
 
     public function revokeTopicApproval(): void
     {
-        $user = auth()->user();
-        if (! $user->can('projects.view') && ! $user->can('projects.review_topics')) {
-            abort(403, 'Unauthorized to revoke topic approval.');
-        }
+        Gate::authorize('projects.review_topics');
 
         $project = StudentProject::with('topics')->findOrFail($this->projectId);
+        if ($project->overall_status === StudentProject::STATUS_COMPLETED) {
+            Flux::toast('Cannot revoke topic approval on a completed project.', variant: 'warning');
+
+            return;
+        }
+
         $project->revokeTopicApproval();
         Flux::toast('Topic approval revoked successfully.', variant: 'success');
     }
@@ -137,8 +178,10 @@ new #[Layout('layouts.app')] class extends Component {
     public function updatedActiveTab(string $tab): void
     {
         if ($tab === 'chat') {
-            $project = StudentProject::find($this->projectId);
-            $project?->markMessagesAsReadForUser(auth()->id());
+            $project = StudentProject::with('supervisor')->find($this->projectId);
+            if ($project && $this->isChatParticipant($project)) {
+                $project->markMessagesAsReadForUser(auth()->id());
+            }
         }
     }
 
@@ -205,7 +248,7 @@ new #[Layout('layouts.app')] class extends Component {
                         {{ $project->overall_status }}
                     </flux:badge>
                 </div>
-                <p class="text-xs font-mono text-gray-500 mt-1">Matric Number: {{ $project->student->matric_number }} | Department: {{ $project->department->name }} | Program: <span class="px-2 py-0.5 text-xs font-bold text-gray-800 dark:text-gray-200 bg-gray-100 dark:bg-zinc-800 rounded border border-gray-200 dark:border-gray-700 inline-block">{{ $project->program->acronym ?? $project->program->name }}</span></p>
+                <p class="text-xs font-mono text-gray-500 mt-1">Matric Number: {{ $project->student->matric_number }} | Department: {{ $project->department?->name ?? 'N/A' }} | Program: <span class="px-2 py-0.5 text-xs font-bold text-gray-800 dark:text-gray-200 bg-gray-100 dark:bg-zinc-800 rounded border border-gray-200 dark:border-gray-700 inline-block">{{ $project->program->acronym ?? $project->program->name }}</span></p>
             </div>
 
             <div class="flex items-center gap-4">
@@ -213,12 +256,12 @@ new #[Layout('layouts.app')] class extends Component {
                     <span class="text-gray-500">Supervisor:</span>
                     <div class="flex items-center gap-1.5 justify-start md:justify-end">
                         <p class="font-bold text-gray-900 dark:text-white">{{ $project->supervisor ? $project->supervisor->first_name . ' ' . $project->supervisor->last_name : 'Unassigned' }}</p>
-                        @if(auth()->user()->can('projects.view') || auth()->user()->can('projects.supervise'))
+                        @can('projects.assign_supervisors')
                             <button wire:click="openAssignSupervisor" title="Change / Reassign Supervisor" class="text-indigo-600 dark:text-indigo-400 hover:underline font-medium text-xs flex items-center gap-0.5">
                                 <flux:icon.pencil-square class="w-3.5 h-3.5 inline" />
                                 <span>Change</span>
                             </button>
-                        @endif
+                        @endcan
                     </div>
                 </div>
             </div>
@@ -231,18 +274,20 @@ new #[Layout('layouts.app')] class extends Component {
                     {{ $project->approvedTopic?->topic_title ?: 'Topic Pending Approval' }}
                 </p>
             </div>
-            @if(auth()->user()->can('projects.view') || auth()->user()->can('projects.review_topics'))
-                <div class="flex items-center gap-2">
-                    <flux:button wire:click="openTopicReviewModal" variant="subtle" size="xs" icon="pencil-square">
-                        {{ $project->approved_topic_id ? 'Change Topic' : 'Review Topics' }}
-                    </flux:button>
-                    @if($project->approved_topic_id)
-                        <flux:button wire:click="revokeTopicApproval" wire:confirm="Are you sure you want to revoke approval for this topic?" variant="danger" size="xs" icon="arrow-path">
-                            Revoke Approval
+            @can('projects.review_topics')
+                @if($project->overall_status !== \App\Models\StudentProject::STATUS_COMPLETED)
+                    <div class="flex items-center gap-2">
+                        <flux:button wire:click="openTopicReviewModal" variant="subtle" size="xs" icon="pencil-square">
+                            {{ $project->approved_topic_id ? 'Change Topic' : 'Review Topics' }}
                         </flux:button>
-                    @endif
-                </div>
-            @endif
+                        @if($project->approved_topic_id)
+                            <flux:button wire:click="revokeTopicApproval" wire:confirm="Are you sure you want to revoke approval for this topic?" variant="danger" size="xs" icon="arrow-path">
+                                Revoke Approval
+                            </flux:button>
+                        @endif
+                    </div>
+                @endif
+            @endcan
         </div>
 
         <!-- Progress Pipeline -->
@@ -393,9 +438,18 @@ new #[Layout('layouts.app')] class extends Component {
                 @endforelse
             </div>
 
-            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                <flux:input wire:model="chat_message" placeholder="Type message..." class="flex-1" />
-                <flux:button wire:click="sendMessage" variant="primary" icon="paper-airplane" class="w-full sm:w-auto">Send</flux:button>
+            <div class="space-y-2">
+                <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                    <flux:input wire:model="chat_message" placeholder="Type message..." class="flex-1" />
+                    <flux:button wire:click="sendMessage" variant="primary" icon="paper-airplane" class="w-full sm:w-auto">Send</flux:button>
+                </div>
+                <div class="flex items-center gap-2">
+                    <label class="inline-flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-400 cursor-pointer hover:text-indigo-600 dark:hover:text-indigo-400">
+                        <flux:icon.paper-clip class="w-3.5 h-3.5" />
+                        <span>{{ $chat_attachment ? $chat_attachment->getClientOriginalName() : __('Attach file (optional, max 10 MB)') }}</span>
+                        <input type="file" wire:model="chat_attachment" class="sr-only" />
+                    </label>
+                </div>
             </div>
         </div>
     @endif

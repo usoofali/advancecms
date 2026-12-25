@@ -12,6 +12,32 @@ class StudentProject extends Model
 {
     use HasFactory, LogsActivity;
 
+    public const STATUS_TOPIC_PENDING = 'Topic Pending';
+
+    public const STATUS_TOPIC_REVISION = 'Topic Revision Required';
+
+    public const STATUS_TOPIC_APPROVED = 'Topic Approved';
+
+    public const STATUS_IN_PROGRESS = 'In Progress';
+
+    public const STATUS_CORRECTIONS_REQUIRED = 'Corrections Required';
+
+    public const STATUS_COMPLETED = 'Completed';
+
+    /**
+     * All canonical overall statuses in lifecycle order.
+     *
+     * @var list<string>
+     */
+    public const ALL_STATUSES = [
+        self::STATUS_TOPIC_PENDING,
+        self::STATUS_TOPIC_REVISION,
+        self::STATUS_TOPIC_APPROVED,
+        self::STATUS_IN_PROGRESS,
+        self::STATUS_CORRECTIONS_REQUIRED,
+        self::STATUS_COMPLETED,
+    ];
+
     protected $fillable = [
         'institution_id',
         'project_session_id',
@@ -95,7 +121,130 @@ class StudentProject extends Model
     }
 
     /**
-     * Recalculates progress percentage based on approved stages.
+     * Get the first stage (lowest stage_order) for this project's session.
+     */
+    public function firstStage(): ?ProjectSessionStage
+    {
+        return $this->projectSession?->stages()->orderBy('stage_order')->first();
+    }
+
+    /**
+     * Return all distinct stage IDs currently satisfied/approved for this project.
+     * Topic approval automatically satisfies Stage 1 (Project Proposal).
+     *
+     * @return list<int>
+     */
+    public function approvedStageIds(): array
+    {
+        $stageIds = $this->submissions()
+            ->reorder()
+            ->where('status', 'Approved')
+            ->distinct()
+            ->pluck('stage_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        if ($this->approved_topic_id !== null) {
+            $firstStage = $this->firstStage();
+            if ($firstStage && ! in_array((int) $firstStage->id, $stageIds, true)) {
+                $stageIds[] = (int) $firstStage->id;
+            }
+        }
+
+        return array_values(array_unique($stageIds));
+    }
+
+    /**
+     * Return the next sequential stage that still needs approval, or null if all stages are satisfied.
+     */
+    public function nextRequiredStage(): ?ProjectSessionStage
+    {
+        $session = $this->projectSession;
+        if (! $session) {
+            return null;
+        }
+
+        $approvedIds = $this->approvedStageIds();
+
+        return $session->stages()
+            ->orderBy('stage_order')
+            ->get()
+            ->first(fn (ProjectSessionStage $stage) => ! in_array((int) $stage->id, $approvedIds, true));
+    }
+
+    /**
+     * Determine whether the student is allowed to upload a submission for the given stage.
+     *
+     * @return array{allowed: bool, reason: ?string}
+     */
+    public function canUploadStage(ProjectSessionStage $stage): array
+    {
+        if ($this->overall_status === self::STATUS_COMPLETED) {
+            return [
+                'allowed' => false,
+                'reason' => __('This project is already completed. No further submissions are accepted.'),
+            ];
+        }
+
+        if ($this->approved_topic_id === null) {
+            return [
+                'allowed' => false,
+                'reason' => __('Your project topic must be approved before you can upload chapters.'),
+            ];
+        }
+
+        if ($this->supervisor_id === null) {
+            return [
+                'allowed' => false,
+                'reason' => __('A supervisor must be assigned to your project before you can upload chapters.'),
+            ];
+        }
+
+        if ((int) $stage->project_session_id !== (int) $this->project_session_id) {
+            return [
+                'allowed' => false,
+                'reason' => __('The selected stage does not belong to your project session.'),
+            ];
+        }
+
+        $approvedIds = $this->approvedStageIds();
+        if (in_array((int) $stage->id, $approvedIds, true)) {
+            return [
+                'allowed' => false,
+                'reason' => __('This stage is already approved and cannot be re-uploaded.'),
+            ];
+        }
+
+        $nextStage = $this->nextRequiredStage();
+        if (! $nextStage || (int) $stage->id !== (int) $nextStage->id) {
+            return [
+                'allowed' => false,
+                'reason' => $nextStage
+                    ? __('Please complete and get approval for ":stage" first before uploading this stage.', ['stage' => $nextStage->title])
+                    : __('All stages for this project are already completed.'),
+            ];
+        }
+
+        $hasPendingSubmission = $this->submissions()
+            ->where('stage_id', $stage->id)
+            ->where('status', 'Submitted')
+            ->exists();
+
+        if ($hasPendingSubmission) {
+            return [
+                'allowed' => false,
+                'reason' => __('You already have a submission awaiting review for this stage. Please wait for your supervisor\'s feedback before uploading a new version.'),
+            ];
+        }
+
+        return [
+            'allowed' => true,
+            'reason' => null,
+        ];
+    }
+
+    /**
+     * Recalculates progress percentage, current stage, and completion status.
      */
     public function updateProgress(): void
     {
@@ -104,7 +253,8 @@ class StudentProject extends Model
             return;
         }
 
-        $totalStages = $session->stages()->count();
+        $stages = $session->stages()->orderBy('stage_order')->get();
+        $totalStages = $stages->count();
         if ($totalStages === 0) {
             $this->progress_percentage = 0;
             $this->save();
@@ -112,17 +262,28 @@ class StudentProject extends Model
             return;
         }
 
-        $approvedStagesCount = $this->submissions()
-            ->where('status', 'Approved')
-            ->distinct('stage_id')
-            ->count('stage_id');
+        $approvedIds = $this->approvedStageIds();
+        $approvedCount = $stages->filter(fn (ProjectSessionStage $s) => in_array((int) $s->id, $approvedIds, true))->count();
 
-        $percentage = (int) round(($approvedStagesCount / $totalStages) * 100);
+        $percentage = (int) round(($approvedCount / $totalStages) * 100);
         $this->progress_percentage = min(100, max(0, $percentage));
 
-        if ($percentage >= 100 && $this->overall_status !== 'Completed') {
-            $this->overall_status = 'Completed';
-            $this->completed_at = now();
+        $nextStage = $stages->first(fn (ProjectSessionStage $s) => ! in_array((int) $s->id, $approvedIds, true));
+
+        if ($nextStage) {
+            $this->current_stage_id = $nextStage->id;
+        } else {
+            $this->current_stage_id = $stages->last()?->id;
+        }
+
+        if ($approvedCount >= $totalStages && $this->approved_topic_id !== null) {
+            $this->overall_status = self::STATUS_COMPLETED;
+            $this->completed_at ??= now();
+        } elseif ($this->overall_status === self::STATUS_COMPLETED) {
+            $this->overall_status = $this->approved_topic_id !== null
+                ? self::STATUS_IN_PROGRESS
+                : self::STATUS_TOPIC_PENDING;
+            $this->completed_at = null;
         }
 
         $this->save();
@@ -226,56 +387,94 @@ class StudentProject extends Model
 
     /**
      * Approves a specific topic option and rejects the others.
+     * Topic approval automatically satisfies Stage 1 (Project Proposal) and advances to Stage 2.
      */
     public function approveTopic(int|ProjectTopic $topic, ?string $feedback = null, ?int $userId = null): void
     {
-        $topicModel = $topic instanceof ProjectTopic ? $topic : ProjectTopic::findOrFail($topic);
+        if ($this->overall_status === self::STATUS_COMPLETED) {
+            return;
+        }
+
+        $topicModel = $topic instanceof ProjectTopic
+            ? $topic
+            : $this->topics()->where('id', $topic)->firstOrFail();
+
+        if ((int) $topicModel->student_project_id !== (int) $this->id) {
+            abort(422, __('The selected topic does not belong to this project.'));
+        }
+
+        $reviewerId = $userId ?? auth()->id();
 
         $topicModel->update([
             'status' => 'Approved',
             'feedback' => $feedback,
             'reviewed_at' => now(),
-            'reviewed_by' => $userId ?? auth()->id(),
+            'reviewed_by' => $reviewerId,
         ]);
 
         $this->topics()
             ->where('id', '!=', $topicModel->id)
-            ->update(['status' => 'Rejected']);
+            ->update([
+                'status' => 'Rejected',
+                'reviewed_at' => now(),
+                'reviewed_by' => $reviewerId,
+            ]);
+
+        $hasSubmissions = $this->submissions()->exists();
+        $hasActiveCorrections = $this->submissions()
+            ->where('status', 'Corrections Required')
+            ->exists();
+
+        $nextStatus = self::STATUS_TOPIC_APPROVED;
+        if ($hasActiveCorrections) {
+            $nextStatus = self::STATUS_CORRECTIONS_REQUIRED;
+        } elseif ($hasSubmissions) {
+            $nextStatus = self::STATUS_IN_PROGRESS;
+        }
 
         $this->update([
             'approved_topic_id' => $topicModel->id,
-            'overall_status' => 'Topic Approved',
+            'overall_status' => $nextStatus,
         ]);
 
-        $this->logActivity('Topic Approved', "Topic '{$topicModel->topic_title}' was approved.", $userId ?? auth()->id());
+        $this->updateProgress();
+
+        $this->logActivity('Topic Approved', "Topic '{$topicModel->topic_title}' was approved.", $reviewerId);
     }
 
     /**
      * Revokes the approved topic and resets all proposed topics back to Submitted status for re-evaluation.
+     * Allowed at any time before Completed, preserving existing submission history.
      */
     public function revokeTopicApproval(?string $feedback = null, ?int $userId = null): void
     {
+        if ($this->overall_status === self::STATUS_COMPLETED) {
+            return;
+        }
+
         $oldTopic = $this->approvedTopic;
         $title = $oldTopic ? $oldTopic->topic_title : 'topic';
+        $reviewerId = $userId ?? auth()->id();
 
-        // Reset all topics for this project back to Submitted
         $this->topics()->update([
             'status' => 'Submitted',
             'feedback' => $feedback,
             'reviewed_at' => now(),
-            'reviewed_by' => $userId ?? auth()->id(),
+            'reviewed_by' => $reviewerId,
         ]);
 
         $this->update([
             'approved_topic_id' => null,
-            'overall_status' => 'Topic Pending',
+            'overall_status' => self::STATUS_TOPIC_PENDING,
         ]);
+
+        $this->updateProgress();
 
         $logMsg = $feedback
             ? "Approval for topic '{$title}' was revoked. Feedback: {$feedback}"
             : "Approval for topic '{$title}' was revoked and reset for review.";
 
-        $this->logActivity('Topic Approval Revoked', $logMsg, $userId ?? auth()->id());
+        $this->logActivity('Topic Approval Revoked', $logMsg, $reviewerId);
     }
 
     /**
@@ -283,19 +482,27 @@ class StudentProject extends Model
      */
     public function requestTopicModification(?string $feedback = null, ?int $userId = null): void
     {
+        if ($this->overall_status === self::STATUS_COMPLETED) {
+            return;
+        }
+
+        $reviewerId = $userId ?? auth()->id();
+
         $this->topics()->update([
             'status' => 'Modification Requested',
             'feedback' => $feedback,
             'reviewed_at' => now(),
-            'reviewed_by' => $userId ?? auth()->id(),
+            'reviewed_by' => $reviewerId,
         ]);
 
         $this->update([
             'approved_topic_id' => null,
-            'overall_status' => 'Corrections Required',
+            'overall_status' => self::STATUS_TOPIC_REVISION,
         ]);
 
-        $this->logActivity('Topic Modification Requested', "Requested topic modification. Feedback: {$feedback}", $userId ?? auth()->id());
+        $this->updateProgress();
+
+        $this->logActivity('Topic Modification Requested', "Requested topic modification. Feedback: {$feedback}", $reviewerId);
     }
 
     public function logActivity(string $action, ?string $details = null, ?int $userId = null): void

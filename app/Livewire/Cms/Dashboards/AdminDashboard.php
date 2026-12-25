@@ -129,7 +129,7 @@ class AdminDashboard extends Component
                 : 0,
             'active_projects_count' => config('modules.academic_projects')
                 ? StudentProject::when($instId, fn ($q) => $q->where('institution_id', $instId))
-                    ->whereNotIn('overall_status', ['completed', 'archived'])
+                    ->whereNotIn('overall_status', [StudentProject::STATUS_COMPLETED, 'completed', 'archived'])
                     ->count()
                 : 0,
             'hasInventoryAddon' => $hasInventoryAddon,

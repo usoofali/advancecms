@@ -146,7 +146,7 @@
                 </flux:sidebar.group>
             @endcanany
 
-            @canany(['students.view_dept', 'registrations.view', 'registration_status.update', 'registrations.view_personal', 'registrations.print_form', 'registrations.print_exam_card', 'students.view_lecturers', 'placements.view_personal', 'id_cards.request'])
+            @canany(['students.view_dept', 'registrations.view', 'registration_status.update', 'registrations.view_personal', 'registrations.print_form', 'registrations.print_exam_card', 'students.view_lecturers', 'placements.view_personal', 'projects.view_personal', 'id_cards.request'])
                 <flux:sidebar.group :heading="__('Academics')" class="grid" expandable expanded="false">
                     @can('students.view_dept')
                         <flux:sidebar.item icon="users" icon:class="text-indigo-500 dark:text-indigo-400"
@@ -359,11 +359,11 @@
             @endif
 
             @if (config('modules.academic_projects'))
-                @canany(['projects.view', 'projects.manage_sessions', 'projects.supervise', 'projects.reports', 'projects.view_dept'])
+                @canany(['projects.view', 'projects.manage_sessions', 'projects.supervise', 'projects.reports'])
                     <flux:sidebar.group :heading="__('Academic Projects')" class="grid" expandable expanded="false">
                     @can('projects.view')
                         <flux:sidebar.item icon="academic-cap" icon:class="text-indigo-500 dark:text-indigo-400"
-                            :href="route('cms.projects.index')" :current="request()->routeIs('cms.projects.index')"
+                            :href="route('cms.projects.index')" :current="request()->routeIs('cms.projects.index') || request()->routeIs('cms.projects.show')"
                             wire:navigate>
                             {{ __('Project Management') }}
                         </flux:sidebar.item>
@@ -387,7 +387,7 @@
 
                     @can('projects.reports')
                         <flux:sidebar.item icon="document-text" icon:class="text-sky-500 dark:text-sky-400"
-                            :href="route('cms.projects.reports')" :current="request()->routeIs('cms.projects.reports')"
+                            :href="route('cms.projects.reports')" :current="request()->routeIs('cms.projects.reports') || request()->routeIs('cms.projects.print-report')"
                             wire:navigate>
                             {{ __('Project Reports') }}
                         </flux:sidebar.item>

@@ -21,36 +21,64 @@ new #[Layout('layouts.app')] class extends Component {
     public function mount(): void
     {
         $institutionId = auth()->user()->institution_id;
-        $activeSession = ProjectSession::where('institution_id', $institutionId)
+        $activeSession = ProjectSession::when($institutionId, fn ($q) => $q->where('institution_id', $institutionId))
             ->where('status', 'Active')
             ->first();
 
-        $this->selectedSessionId = $activeSession?->id ?? ProjectSession::where('institution_id', $institutionId)->first()?->id;
+        $this->selectedSessionId = $activeSession?->id
+            ?? ProjectSession::when($institutionId, fn ($q) => $q->where('institution_id', $institutionId))->first()?->id;
+    }
+
+    public function updatedSelectedSessionId(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedDepartmentId(): void
+    {
+        $this->program_id = null;
+        $this->resetPage();
+    }
+
+    public function updatedProgramId(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedSupervisorId(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedStatusFilter(): void
+    {
+        $this->resetPage();
     }
 
     public function with(): array
     {
         $institutionId = auth()->user()->institution_id;
-        $sessions = ProjectSession::where('institution_id', $institutionId)->latest()->get();
-        $departments = Department::where('institution_id', $institutionId)->get();
+        $sessions = ProjectSession::when($institutionId, fn ($q) => $q->where('institution_id', $institutionId))->latest()->get();
+        $departments = Department::when($institutionId, fn ($q) => $q->where('institution_id', $institutionId))->get();
         $programs = $this->department_id
             ? Program::where('department_id', $this->department_id)->get()
-            : Program::where('institution_id', $institutionId)->get();
-        $supervisors = Staff::where('institution_id', $institutionId)->get();
+            : Program::when($institutionId, fn ($q) => $q->where('institution_id', $institutionId))->get();
+        $supervisors = Staff::when($institutionId, fn ($q) => $q->where('institution_id', $institutionId))->get();
 
         $projectsQuery = StudentProject::with(['student', 'department', 'program', 'supervisor', 'approvedTopic', 'currentStage'])
-            ->when($this->selectedSessionId, fn($q) => $q->where('project_session_id', $this->selectedSessionId))
-            ->when($this->department_id, fn($q) => $q->where('department_id', $this->department_id))
-            ->when($this->program_id, fn($q) => $q->where('program_id', $this->program_id))
-            ->when($this->supervisor_id, fn($q) => $q->where('supervisor_id', $this->supervisor_id))
-            ->when($this->status_filter, fn($q) => $q->where('overall_status', $this->status_filter));
+            ->when($institutionId, fn ($q) => $q->where('institution_id', $institutionId))
+            ->when($this->selectedSessionId, fn ($q) => $q->where('project_session_id', $this->selectedSessionId))
+            ->when($this->department_id, fn ($q) => $q->where('department_id', $this->department_id))
+            ->when($this->program_id, fn ($q) => $q->where('program_id', $this->program_id))
+            ->when($this->supervisor_id, fn ($q) => $q->where('supervisor_id', $this->supervisor_id))
+            ->when($this->status_filter, fn ($q) => $q->where('overall_status', $this->status_filter));
 
         $projects = $projectsQuery->paginate(20);
 
         // Supervisor Workload Distribution
         $supervisorWorkloads = StudentProject::selectRaw('supervisor_id, count(*) as count')
-            ->where('institution_id', $institutionId)
-            ->when($this->selectedSessionId, fn($q) => $q->where('project_session_id', $this->selectedSessionId))
+            ->when($institutionId, fn ($q) => $q->where('institution_id', $institutionId))
+            ->when($this->selectedSessionId, fn ($q) => $q->where('project_session_id', $this->selectedSessionId))
             ->whereNotNull('supervisor_id')
             ->groupBy('supervisor_id')
             ->with('supervisor')
@@ -107,11 +135,9 @@ new #[Layout('layouts.app')] class extends Component {
 
         <flux:select wire:model.live="status_filter" class="!text-gray-900 dark:!text-white font-semibold">
             <option value="">All Statuses</option>
-            <option value="Topic Pending">Topic Pending</option>
-            <option value="Topic Approved">Topic Approved</option>
-            <option value="In Progress">In Progress</option>
-            <option value="Corrections Required">Corrections Required</option>
-            <option value="Completed">Completed</option>
+            @foreach(\App\Models\StudentProject::ALL_STATUSES as $statusOption)
+                <option value="{{ $statusOption }}">{{ $statusOption }}</option>
+            @endforeach
         </flux:select>
     </div>
 

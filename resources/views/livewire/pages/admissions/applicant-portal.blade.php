@@ -111,7 +111,7 @@
             <div class="lg:col-span-1 space-y-6">
                 @if($applicant->admission_status === 'admitted')
                     @php
-                        $admissionInvoice = $applicant->studentInvoices()->with('invoice')->latest()->first();
+                        $admissionInvoice = $applicant->studentInvoices()->where('status', '!=', 'cancelled')->with('invoice')->latest()->first();
                     @endphp
                     <flux:card class="border-t-4 border-t-accent bg-white/95 dark:bg-zinc-900/90">
                         <div class="flex items-center gap-3 mb-4">
@@ -239,6 +239,28 @@
                                 <span wire:loading.remove wire:target="retryPayment">{{ __('Retry Payment') }}</span>
                                 <span wire:loading wire:target="retryPayment">{{ __('Connecting...') }}</span>
                             </flux:button>
+
+                            <div class="pt-4 border-t border-zinc-200 dark:border-zinc-700 space-y-3">
+                                <p class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                                    {{ __('Or enter General Admission PIN') }}
+                                </p>
+                                <form wire:submit="redeemPin" class="space-y-3">
+                                    <flux:field>
+                                        <flux:input
+                                            wire:model="admissionPin"
+                                            placeholder="{{ __('e.g. ABCD-EFGH-JKLM') }}"
+                                            class="font-mono uppercase"
+                                            :disabled="!$isActive"
+                                            required
+                                        />
+                                        <flux:error name="admissionPin" />
+                                    </flux:field>
+                                    <flux:button type="submit" variant="outline" class="w-full" :disabled="!$isActive" wire:loading.attr="disabled">
+                                        <span wire:loading.remove wire:target="redeemPin">{{ __('Verify PIN & Unlock Form') }}</span>
+                                        <span wire:loading wire:target="redeemPin">{{ __('Verifying PIN...') }}</span>
+                                    </flux:button>
+                                </form>
+                            </div>
                         </div>
                     @else
                         <div class="mt-5 pt-5 border-t border-zinc-200 dark:border-zinc-700">

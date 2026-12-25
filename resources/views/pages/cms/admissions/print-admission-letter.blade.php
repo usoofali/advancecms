@@ -27,18 +27,18 @@ new #[Title('Admission Letter')] #[Layout('layouts.guest')] class extends Compon
         }
 
         $this->applicant = $applicant->load(['institution', 'program', 'applicationForm.academicSession']);
-        
-        $studentInvoice = $this->applicant->studentInvoices()->latest()->first();
-        if (!$this->applicant->enrolled_at && $studentInvoice && in_array($studentInvoice->status, ['paid', 'partial'])) {
-            app(\App\Services\AdmissionService::class)->enrollApplicant($this->applicant);
+
+        $admissionService = app(\App\Services\AdmissionService::class);
+        if (! $this->applicant->enrolled_at && $admissionService->meetsEnrollmentThreshold($this->applicant)) {
+            $admissionService->enrollApplicant($this->applicant);
             $this->applicant->refresh();
         }
 
-        if (!$this->applicant->enrolled_at) {
+        if (! $this->applicant->enrolled_at) {
             abort(403, 'You must pay your admission fees (minimum 50%) to officially enroll and access your admission letter.');
         }
 
-        $this->student = Student::where('email', $applicant->email)->first();
+        $this->student = Student::whereRaw('LOWER(email) = ?', [strtolower(trim((string) $applicant->email))])->firstOrFail();
         $this->student->load(['institution', 'program.department']);
         $this->letter = AdmissionLetterPayload::fromStudent($this->student);
         $this->letter['back_url'] = route('applicant.portal', ['application_number' => $applicant->application_number]);

@@ -6,8 +6,10 @@ use App\Models\Applicant;
 use App\Models\ApplicantCredential;
 use App\Models\Payment;
 use App\Models\Receipt;
+use App\Services\AdmissionPinService;
 use App\Services\AdmissionService;
 use App\Services\PaystackService;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Livewire\Component;
 use Livewire\WithFileUploads;
@@ -22,15 +24,17 @@ class ApplicantPortal extends Component
 
     public ?float $partial_payment_amount = null;
 
+    public string $admissionPin = '';
+
     public function mount($application_number)
     {
         $this->application_number = $application_number;
         $this->applicant = Applicant::where('application_number', $application_number)->firstOrFail();
 
-        $studentInvoice = $this->applicant->studentInvoices()->latest()->first();
+        $admissionService = app(AdmissionService::class);
         if ($this->applicant->admission_status === 'admitted' && ! $this->applicant->enrolled_at) {
-            if ($studentInvoice && in_array($studentInvoice->status, ['paid', 'partial'])) {
-                app(AdmissionService::class)->enrollApplicant($this->applicant);
+            if ($admissionService->meetsEnrollmentThreshold($this->applicant)) {
+                $admissionService->enrollApplicant($this->applicant);
                 $this->applicant->refresh();
             }
         }
@@ -88,6 +92,37 @@ class ApplicantPortal extends Component
         return null;
     }
 
+    public function redeemPin(AdmissionPinService $pinService): void
+    {
+        $this->validate([
+            'admissionPin' => ['required', 'string', 'max:40'],
+        ]);
+
+        $throttleKey = 'admission-pin-redeem:'.request()->ip();
+        if (RateLimiter::tooManyAttempts($throttleKey, 10)) {
+            $seconds = RateLimiter::availableIn($throttleKey);
+            $this->addError('admissionPin', "Too many PIN attempts. Please try again in {$seconds} seconds.");
+
+            return;
+        }
+
+        RateLimiter::hit($throttleKey, 300);
+
+        try {
+            $pinService->redeemForPendingApplicant($this->admissionPin, $this->applicant);
+            RateLimiter::clear($throttleKey);
+            $this->admissionPin = '';
+            $this->applicant = $this->applicant->fresh(['institution', 'program', 'applicationForm']);
+
+            $this->dispatch('notify', [
+                'type' => 'success',
+                'message' => 'Admission PIN verified! You can now complete and submit your academic credentials.',
+            ]);
+        } catch (\DomainException $e) {
+            $this->addError('admissionPin', $e->getMessage());
+        }
+    }
+
     public function payAdmissionFee(PaystackService $paystackService)
     {
         if (! $this->applicant->institution->isAdmissionActive()) {
@@ -99,7 +134,10 @@ class ApplicantPortal extends Component
             return null;
         }
 
-        $studentInvoice = $this->applicant->studentInvoices()->latest()->first();
+        $studentInvoice = $this->applicant->studentInvoices()
+            ->where('status', '!=', 'cancelled')
+            ->latest()
+            ->first();
 
         if (! $studentInvoice || in_array($studentInvoice->status, ['paid'])) {
             $this->dispatch('notify', [
@@ -133,11 +171,12 @@ class ApplicantPortal extends Component
             return null;
         }
 
-        // Clean up any existing abandoned pending payments to prevent duplicates
+        // Clean up any existing abandoned automated pending payments to prevent duplicates (never delete manual pending payments)
         Payment::where('student_invoice_id', $studentInvoice->id)
             ->where('applicant_id', $this->applicant->id)
             ->where('status', 'pending')
             ->where('payment_method', 'paystack')
+            ->where('payment_type', 'automated')
             ->delete();
 
         $initData = $paystackService->initializeAdmissionPayment($this->applicant, $studentInvoice, $amountToPay);

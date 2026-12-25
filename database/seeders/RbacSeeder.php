@@ -56,7 +56,15 @@ class RbacSeeder extends Seeder
 
             'applications.view' => 'View and filter incoming admission applications',
             'applications.approve' => 'Approve or decline candidate admission applications',
+            'applications.change_program' => 'Change an applicant\'s selected program before enrollment',
+            'applications.delete' => 'Delete eligible admission applications (abandoned, rejected, or enrolled)',
             'applicants.enroll' => 'Enroll admitted applicants as active registered students',
+
+            'admission_pins.view' => 'View and search general admission PIN batches and redemption status',
+            'admission_pins.create' => 'Generate new batches of general admission PINs',
+            'admission_pins.print' => 'Print general admission PIN cards and batch sheets',
+            'admission_pins.void' => 'Void unused general admission PINs or batches',
+            'admission_pins.delete' => 'Delete unused general admission PIN batches',
 
             'admission_status.update' => 'Open, close, and configure admission application periods',
 
@@ -236,7 +244,8 @@ class RbacSeeder extends Seeder
                     [
                         'students.view_dept', 'courses.view_dept', 'results.view_dept',
                         'courses.view_assigned', 'results.enter', 'results.modify',
-                        'reports.generate', 'applications.view', 'applications.approve', 'applicants.enroll',
+                        'reports.generate', 'applications.view', 'applications.approve', 'applications.change_program', 'applications.delete', 'applicants.enroll',
+                        'admission_pins.view', 'admission_pins.create', 'admission_pins.print', 'admission_pins.void', 'admission_pins.delete',
                         'registration_status.update', 'admission_status.update',
                         'attendance.take', 'attendance.view_history', 'attendance.manage', 'attendance.view_own', 'attendance.view_all', 'staff_attendance.view_own', 'staff_attendance.manage', 'attendance_payments.process',
                         'invoices.generate', 'invoices.cancel', 'invoices.print_report', 'payments.verify',
@@ -325,7 +334,11 @@ class RbacSeeder extends Seeder
                 'description' => 'Manage application forms, review applicants, and enroll admitted students',
                 'permissions' => array_merge(
                     $crud(['application_forms']),
-                    ['students.create', 'applications.view', 'applications.approve', 'applicants.enroll', 'applications.notify', 'applications.print_letter', 'applications.print_receipt', 'dashboard.view', 'id_cards.request']
+                    [
+                        'students.create', 'applications.view', 'applications.approve', 'applications.change_program', 'applications.delete', 'applicants.enroll',
+                        'admission_pins.view', 'admission_pins.create', 'admission_pins.print', 'admission_pins.void', 'admission_pins.delete',
+                        'applications.notify', 'applications.print_letter', 'applications.print_receipt', 'dashboard.view', 'id_cards.request',
+                    ]
                 ),
             ],
             'Exam Officer' => [
@@ -350,7 +363,7 @@ class RbacSeeder extends Seeder
                     $crud(['payments', 'invoices']),
                     [
                         'attendance_payments.process', 'attendance.view_history', 'attendance.manage', 'staff_attendance.view_own', 'staff_attendance.manage',
-                        'invoices.generate', 'invoices.cancel', 'invoices.print_report', 'payments.verify', 'applications.print_receipt',
+                        'invoices.generate', 'invoices.cancel', 'invoices.print_report', 'payments.verify', 'applications.view', 'applications.print_receipt',
                         'inventory.view', 'inventory.view_all', 'inventory_categories.view', 'inventory_items.view', 'inventory_locations.view', 'inventory.reports',
                         'payroll.view', 'payroll.create_run', 'payroll.mark_paid', 'payroll.manage_loans', 'payroll.reports', 'payroll.view_own_payslip',
                         'dashboard.view', 'id_cards.request',

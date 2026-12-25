@@ -93,6 +93,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::livewire('admissions/applications/{applicant}', 'pages::cms.admissions.application-show')->name('cms.admissions.show');
     });
 
+    // General Admission PIN Management
+    Route::livewire('admissions/pins', 'pages::cms.admissions.pin-index')
+        ->name('cms.admissions.pins.index')
+        ->middleware('can:admission_pins.view');
+    Route::livewire('admissions/pins/batches/{batch}/print', 'pages::cms.admissions.print-pins')
+        ->name('cms.admissions.pins.print')
+        ->middleware('can:admission_pins.print');
+
     // Application Form Management
     Route::middleware('can:application_forms.view')->group(function () {
         Route::livewire('admissions/forms', 'pages::cms.admissions.form-index')->name('cms.admissions.forms.index');

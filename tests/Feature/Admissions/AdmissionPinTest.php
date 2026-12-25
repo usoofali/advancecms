@@ -1,0 +1,332 @@
+<?php
+
+use App\Livewire\Pages\Admissions\ApplicantPortal;
+use App\Livewire\Pages\Admissions\Apply;
+use App\Models\AcademicSession;
+use App\Models\AdmissionPin;
+use App\Models\AdmissionPinBatch;
+use App\Models\Applicant;
+use App\Models\ApplicationForm;
+use App\Models\Department;
+use App\Models\Institution;
+use App\Models\Invoice;
+use App\Models\Payment;
+use App\Models\Program;
+use App\Models\Receipt;
+use App\Models\User;
+use App\Services\AdmissionPinService;
+use App\Services\PaystackService;
+use Database\Seeders\RbacSeeder;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
+use Livewire\Livewire;
+
+use function Pest\Laravel\mock;
+
+beforeEach(function (): void {
+    $this->seed(RbacSeeder::class);
+    Notification::fake();
+});
+
+function createPinFixtures(): array
+{
+    $institution = Institution::factory()->create([
+        'name' => 'MSA College',
+        'acronym' => 'MSA',
+        'is_admission_open' => true,
+        'admission_start_date' => now()->subDay(),
+        'admission_end_date' => now()->addMonth(),
+    ]);
+
+    $session = AcademicSession::factory()->create(['name' => '2026/2027', 'status' => 'active']);
+    $dept = Department::factory()->for($institution)->create();
+    $program = Program::factory()->create([
+        'institution_id' => $institution->id,
+        'department_id' => $dept->id,
+        'name' => 'Nursing Science',
+        'acronym' => 'NUR',
+        'status' => 'active',
+    ]);
+
+    $invoice = Invoice::factory()->create([
+        'institution_id' => $institution->id,
+        'academic_session_id' => $session->id,
+        'category' => Invoice::CATEGORY_REGISTRATION,
+        'status' => 'published',
+    ]);
+
+    $form = ApplicationForm::create([
+        'institution_id' => $institution->id,
+        'program_id' => null,
+        'name' => '2026/2027 General Admission Form',
+        'amount' => 12000,
+        'academic_session_id' => $session->id,
+        'invoice_id' => $invoice->id,
+        'category' => 'fresh',
+        'is_active' => true,
+    ]);
+
+    $officer = User::factory()->for($institution)->withRole('Admission Officer')->create();
+
+    return compact('institution', 'session', 'dept', 'program', 'invoice', 'form', 'officer');
+}
+
+it('allows admission officer to generate, mask/reveal, print, mark printed, and void unused general PINs', function (): void {
+    $data = createPinFixtures();
+
+    $this->actingAs($data['officer']);
+
+    $this->get(route('cms.admissions.pins.index'))->assertSuccessful();
+
+    Livewire::test('pages::cms.admissions.pin-index')
+        ->call('openGenerateModal')
+        ->set('batchTitle', 'Walk-In Counter Batch 1')
+        ->set('batchQuantity', 5)
+        ->set('batchPrefix', 'MSA26')
+        ->call('createBatch')
+        ->assertHasNoErrors();
+
+    $batch = AdmissionPinBatch::query()->first();
+    expect($batch)->not->toBeNull()
+        ->and($batch->quantity)->toBe(5)
+        ->and($batch->application_form_id)->toBeNull()
+        ->and($batch->pins()->count())->toBe(5);
+
+    $firstPin = $batch->pins()->first();
+    expect($firstPin->status)->toBe(AdmissionPin::STATUS_ACTIVE)
+        ->and(str_starts_with($firstPin->pin_code, 'MSA26'))->toBeTrue();
+
+    // Masked by default, revealed on toggle
+    Livewire::test('pages::cms.admissions.pin-index')
+        ->assertSee($firstPin->maskedPin())
+        ->assertDontSee($firstPin->formattedPin())
+        ->call('toggleRevealPin', $firstPin->id)
+        ->assertSee($firstPin->formattedPin());
+
+    // Print page & mark printed
+    $this->get(route('cms.admissions.pins.print', $batch))
+        ->assertSuccessful()
+        ->assertSee($firstPin->formattedPin());
+
+    Livewire::test('pages::cms.admissions.print-pins', ['batch' => $batch])
+        ->call('markPrinted')
+        ->assertHasNoErrors();
+
+    expect($firstPin->fresh()->printed_at)->not->toBeNull()
+        ->and($firstPin->fresh()->print_count)->toBe(1);
+
+    // Void unused PIN succeeds
+    Livewire::test('pages::cms.admissions.pin-index')
+        ->call('openVoidPinModal', $firstPin->id)
+        ->set('voidReason', 'Damaged card')
+        ->call('voidPin')
+        ->assertHasNoErrors();
+
+    expect($firstPin->fresh()->status)->toBe(AdmissionPin::STATUS_VOIDED)
+        ->and($firstPin->fresh()->void_reason)->toBe('Damaged card');
+});
+
+it('enforces RBAC permissions and institution boundaries on authenticated PIN routes and actions', function (): void {
+    $data = createPinFixtures();
+    $otherInstitution = Institution::factory()->create(['name' => 'Other School', 'acronym' => 'OTH']);
+    $otherOfficer = User::factory()->for($otherInstitution)->withRole('Admission Officer')->create();
+    $student = User::factory()->for($data['institution'])->withRole('Student')->create();
+
+    $batch = app(AdmissionPinService::class)->generateBatch(
+        institution: $data['institution'],
+        quantity: 2,
+        title: 'Scoped Batch',
+        createdBy: $data['officer'],
+    );
+
+    // Guest redirected to login
+    $this->get(route('cms.admissions.pins.index'))->assertRedirect(route('login'));
+    $this->get(route('cms.admissions.pins.print', $batch))->assertRedirect(route('login'));
+
+    // Student forbidden on authenticated PIN routes
+    $this->actingAs($student)->get(route('cms.admissions.pins.index'))->assertForbidden();
+    $this->actingAs($student)->get(route('cms.admissions.pins.print', $batch))->assertForbidden();
+
+    // Cross-institution Admission Officer forbidden on print sheet
+    $this->actingAs($otherOfficer)->get(route('cms.admissions.pins.print', $batch))->assertForbidden();
+});
+
+it('allows a guest applicant on /apply to bypass Paystack with a general admission PIN and unlock credentials', function (): void {
+    Storage::fake('public');
+    $data = createPinFixtures();
+
+    $batch = app(AdmissionPinService::class)->generateBatch(
+        institution: $data['institution'],
+        quantity: 2,
+        title: 'General Counter PINs',
+        createdBy: $data['officer'],
+    );
+    $pin = $batch->pins()->first();
+
+    // Ensure PaystackService is NEVER invoked when redeeming a PIN
+    $paystackMock = mock(PaystackService::class);
+    $paystackMock->shouldNotReceive('initializeApplicationPayment');
+
+    $component = Livewire::test(Apply::class)
+        ->call('selectForm', $data['form']->id)
+        ->set('paymentOption', 'pin')
+        ->set('program_id', $data['program']->id)
+        ->set('admissionPin', $pin->formattedPin())
+        ->set('full_name', 'Sadiq Ibrahim')
+        ->set('email', 'Sadiq.Ibrahim@Example.com')
+        ->set('phone', '08022334455')
+        ->call('submit')
+        ->assertHasNoErrors();
+
+    $applicant = Applicant::where('email', 'sadiq.ibrahim@example.com')->first();
+    expect($applicant)->not->toBeNull()
+        ->and($applicant->payment_status)->toBe('paid')
+        ->and($applicant->admission_status)->toBe('pending')
+        ->and($applicant->program_id)->toBe($data['program']->id);
+
+    $component->assertRedirect(route('applicant.portal', ['application_number' => $applicant->application_number]));
+
+    $pin->refresh();
+    expect($pin->status)->toBe(AdmissionPin::STATUS_USED)
+        ->and($pin->applicant_id)->toBe($applicant->id)
+        ->and($pin->program_id)->toBe($data['program']->id)
+        ->and($pin->used_at)->not->toBeNull();
+
+    $payment = Payment::where('applicant_id', $applicant->id)->first();
+    expect($payment)->not->toBeNull()
+        ->and($payment->payment_method)->toBe('cash')
+        ->and($payment->payment_type)->toBe('manual')
+        ->and($payment->status)->toBe('success')
+        ->and($payment->metadata['payment_source'] ?? null)->toBe('general_admission_pin');
+
+    $receipt = Receipt::where('payment_id', $payment->id)->first();
+    expect($receipt)->not->toBeNull();
+
+    $this->get(route('applicant.receipt.print', ['receipt' => $receipt->receipt_number]))
+        ->assertSuccessful()
+        ->assertSee('CASH (ADMISSION PIN)');
+
+    // Refuses voiding a used PIN
+    expect(fn () => app(AdmissionPinService::class)->voidPin($pin, $data['officer']))
+        ->toThrow(DomainException::class, 'already been redeemed');
+
+    // Portal immediately unlocks O-Level credential submission
+    Livewire::test(ApplicantPortal::class, ['application_number' => $applicant->application_number])
+        ->assertSee('Submit Application for Review')
+        ->set('sitting_1_exam_type', 'WAEC')
+        ->set('sitting_1_exam_number', '1234567890')
+        ->set('sitting_1_exam_year', '2024')
+        ->set('subject_english', 'B2')
+        ->set('subject_mathematics', 'B3')
+        ->set('subject_biology', 'C4')
+        ->set('subject_chemistry', 'C5')
+        ->set('subject_physics', 'C6')
+        ->set('primary_document', UploadedFile::fake()->create('waec.pdf', 100, 'application/pdf'))
+        ->call('submitCredentials')
+        ->assertHasNoErrors();
+
+    expect($applicant->fresh()->admission_status)->toBe('under_review');
+});
+
+it('allows a pending applicant to redeem a general admission PIN directly on the ApplicantPortal', function (): void {
+    $data = createPinFixtures();
+
+    $applicant = Applicant::create([
+        'application_number' => 'APP-2026-PEND01',
+        'full_name' => 'Walkin Pending',
+        'email' => 'walkin.pending@example.com',
+        'phone' => '08055443322',
+        'institution_id' => $data['institution']->id,
+        'program_id' => $data['program']->id,
+        'application_form_id' => $data['form']->id,
+        'payment_status' => 'pending',
+        'admission_status' => 'pending',
+    ]);
+
+    $batch = app(AdmissionPinService::class)->generateBatch(
+        institution: $data['institution'],
+        quantity: 1,
+        title: 'Portal PIN',
+        createdBy: $data['officer'],
+    );
+    $pin = $batch->pins()->first();
+
+    Livewire::test(ApplicantPortal::class, ['application_number' => $applicant->application_number])
+        ->assertSee('Or enter General Admission PIN')
+        ->set('admissionPin', $pin->formattedPin())
+        ->call('redeemPin')
+        ->assertHasNoErrors();
+
+    expect($applicant->fresh()->payment_status)->toBe('paid')
+        ->and($pin->fresh()->status)->toBe(AdmissionPin::STATUS_USED)
+        ->and($pin->fresh()->applicant_id)->toBe($applicant->id);
+});
+
+it('rejects used, voided, expired, wrong-institution, and wrong-form PINs and keeps /apply public for users without PIN permissions', function (): void {
+    $data = createPinFixtures();
+    $pinService = app(AdmissionPinService::class);
+
+    $otherInst = Institution::factory()->create(['name' => 'Other College', 'acronym' => 'OTH', 'is_admission_open' => true]);
+    $otherPin = $pinService->generateBatch($otherInst, 1, 'Other Batch', createdBy: $data['officer'])->pins()->first();
+
+    $voidedPin = $pinService->generateBatch($data['institution'], 1, 'Void Batch', createdBy: $data['officer'])->pins()->first();
+    $pinService->voidPin($voidedPin, $data['officer']);
+
+    $expiredPin = $pinService->generateBatch($data['institution'], 1, 'Expired Batch', expiresAt: now()->subHour(), createdBy: $data['officer'])->pins()->first();
+
+    $secondForm = ApplicationForm::create([
+        'institution_id' => $data['institution']->id,
+        'name' => 'Retrainee Form',
+        'amount' => 15000,
+        'academic_session_id' => $data['session']->id,
+        'invoice_id' => $data['invoice']->id,
+        'category' => 'retrainee',
+        'is_active' => true,
+    ]);
+    $formRestrictedPin = $pinService->generateBatch($data['institution'], 1, 'Restricted Batch', applicationFormId: $secondForm->id, createdBy: $data['officer'])->pins()->first();
+
+    foreach ([
+        'other institution' => [$otherPin->formattedPin(), 'not valid for the selected institution'],
+        'voided' => [$voidedPin->formattedPin(), 'has been voided'],
+        'expired' => [$expiredPin->formattedPin(), 'has expired'],
+        'wrong form' => [$formRestrictedPin->formattedPin(), 'restricted to a different application form'],
+        'non-existent' => ['XXXX-YYYY-ZZZZ', 'Invalid admission PIN'],
+    ] as [$code, $expectedMessage]) {
+        Livewire::test(Apply::class)
+            ->call('selectForm', $data['form']->id)
+            ->set('paymentOption', 'pin')
+            ->set('program_id', $data['program']->id)
+            ->set('admissionPin', $code)
+            ->set('full_name', 'Test Candidate')
+            ->set('email', 'candidate.'.uniqid().'@example.com')
+            ->set('phone', '08011112222')
+            ->call('submit')
+            ->assertHasErrors(['admissionPin']);
+    }
+
+    // Authenticated user WITHOUT admission_pins.* permissions can still use public /apply with a valid PIN
+    $studentUser = User::factory()->for($data['institution'])->withRole('Student')->create();
+    $validPin = $pinService->generateBatch($data['institution'], 1, 'Public Access PIN', createdBy: $data['officer'])->pins()->first();
+
+    $this->actingAs($studentUser)
+        ->get(route('apply'))
+        ->assertSuccessful();
+
+    Livewire::test(Apply::class)
+        ->call('setMode', 'pin')
+        ->assertSee($data['form']->name)
+        ->assertSee('Apply with PIN')
+        ->assertDontSee('Select active application form...')
+        ->call('selectForm', $data['form']->id, 'pin')
+        ->assertSet('paymentOption', 'pin')
+        ->set('program_id', $data['program']->id)
+        ->set('admissionPin', $validPin->formattedPin())
+        ->set('full_name', 'Public Pin User')
+        ->set('email', 'public.pin.user@example.com')
+        ->set('phone', '08033334444')
+        ->call('submit')
+        ->assertHasNoErrors();
+
+    expect($validPin->fresh()->status)->toBe(AdmissionPin::STATUS_USED);
+});

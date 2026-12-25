@@ -2,10 +2,12 @@
 
 namespace App\Mail;
 
+use App\Models\Institution;
 use App\Models\Payment;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
+use Illuminate\Mail\Mailables\Address;
 use Illuminate\Mail\Mailables\Attachment;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
@@ -28,8 +30,11 @@ class PaymentRejected extends Mailable implements ShouldQueue
      */
     public function envelope(): Envelope
     {
+        $institutionName = $this->resolveInstitutionName();
+
         return new Envelope(
-            subject: '['.config('app.name').'] Payment Rejected - #'.$this->payment->reference,
+            from: new Address((string) config('mail.from.address'), $institutionName),
+            subject: '['.$institutionName.'] Payment Rejected - #'.$this->payment->reference,
         );
     }
 
@@ -40,6 +45,10 @@ class PaymentRejected extends Mailable implements ShouldQueue
     {
         return new Content(
             markdown: 'emails.payments.rejected',
+            with: [
+                'institutionName' => $this->resolveInstitutionName(),
+                'institution' => $this->resolveInstitution(),
+            ],
         );
     }
 
@@ -51,5 +60,25 @@ class PaymentRejected extends Mailable implements ShouldQueue
     public function attachments(): array
     {
         return [];
+    }
+
+    private function resolveInstitution(): ?Institution
+    {
+        $this->payment->loadMissing([
+            'institution',
+            'studentInvoice.student.institution',
+            'studentInvoice.applicant.applicationForm.institution',
+            'studentInvoice.applicant.institution',
+        ]);
+
+        return $this->payment->studentInvoice?->applicant?->applicationForm?->institution
+            ?? $this->payment->studentInvoice?->applicant?->institution
+            ?? $this->payment->studentInvoice?->student?->institution
+            ?? $this->payment->institution;
+    }
+
+    private function resolveInstitutionName(): string
+    {
+        return $this->resolveInstitution()?->name ?? config('app.name');
     }
 }

@@ -10,7 +10,12 @@ new #[Layout('layouts.guest')] #[Title('Print Official Receipt')] class extends 
 
     public function mount(Receipt $receipt)
     {
-        $this->receipt = $receipt->load(['payment.studentInvoice.student', 'payment.studentInvoice.invoice', 'institution']);
+        $this->receipt = $receipt->load([
+            'payment.studentInvoice.student.program',
+            'payment.studentInvoice.applicant.program',
+            'payment.studentInvoice.invoice.academicSession',
+            'institution',
+        ]);
     }
 };
 ?>
@@ -42,30 +47,42 @@ new #[Layout('layouts.guest')] #[Title('Print Official Receipt')] class extends 
             </div>
         </div>
 
+        @php
+            $studentInvoice = $receipt->payment?->studentInvoice;
+            $student = $studentInvoice?->student;
+            $applicant = $studentInvoice?->applicant;
+            $payerName = $student?->full_name ?? $applicant?->full_name ?? 'N/A';
+            $payerIdentifierLabel = $student ? 'Matric Number:' : 'Application No:';
+            $payerIdentifier = $student?->matric_number ?? $applicant?->application_number ?? 'N/A';
+            $programName = $student?->program?->name ?? $applicant?->program?->name ?? 'N/A';
+            $levelLabel = $student
+                ? (($studentInvoice?->invoice?->academicSession ? $student->currentLevel($studentInvoice->invoice->academicSession) : $student->entry_level).' LEVEL')
+                : 'ADMISSION APPLICANT';
+            $paymentTypeLabel = ucfirst($receipt->payment?->payment_type ?? 'manual');
+        @endphp
+
         <div class="grid grid-cols-1 gap-1 mb-4">
             <div class="space-y-1">
                 <div class="flex border-b border-zinc-100 pb-1">
                     <span class="w-36 text-zinc-500 uppercase text-[10px] font-bold tracking-tight">Received
                         From:</span>
                     <span
-                        class="flex-1 uppercase font-bold text-base">{{ $receipt->payment?->studentInvoice?->student?->full_name }}</span>
+                        class="flex-1 uppercase font-bold text-base">{{ $payerName }}</span>
                 </div>
                 <div class="flex border-b border-zinc-100 pb-1">
-                    <span class="w-36 text-zinc-500 uppercase text-[10px] font-bold tracking-tight">Matric
-                        Number:</span>
+                    <span class="w-36 text-zinc-500 uppercase text-[10px] font-bold tracking-tight">{{ $payerIdentifierLabel }}</span>
                     <span
-                        class="flex-1 uppercase font-mono font-bold text-sm">{{ $receipt->payment?->studentInvoice?->student?->matric_number }}</span>
+                        class="flex-1 uppercase font-mono font-bold text-sm">{{ $payerIdentifier }}</span>
                 </div>
                 <div class="flex border-b border-zinc-100 pb-1">
                     <span class="w-36 text-zinc-500 uppercase text-[10px] font-bold tracking-tight">Program:</span>
                     <span
-                        class="flex-1 uppercase font-semibold text-sm">{{ $receipt->payment?->studentInvoice?->student?->program?->name }}</span>
+                        class="flex-1 uppercase font-semibold text-sm">{{ $programName }}</span>
                 </div>
                 <div class="flex border-b border-zinc-100 pb-1">
                     <span class="w-36 text-zinc-500 uppercase text-[10px] font-bold tracking-tight">Level:</span>
                     <span
-                        class="flex-1 uppercase font-bold text-sm">{{ $receipt->payment?->studentInvoice?->student?->currentLevel($receipt->payment?->studentInvoice?->invoice?->academicSession) }}
-                        LEVEL</span>
+                        class="flex-1 uppercase font-bold text-sm">{{ $levelLabel }}</span>
                 </div>
                 <div class="flex border-b border-zinc-100 pb-1">
                     <span class="w-36 text-zinc-500 uppercase text-[10px] font-bold tracking-tight">Payment For:</span>
@@ -82,7 +99,7 @@ new #[Layout('layouts.guest')] #[Title('Print Official Receipt')] class extends 
                         Method:</span>
                     <span
                         class="flex-1 uppercase font-semibold text-zinc-700 text-xs">{{ str_replace('_', ' ', ucfirst($receipt->payment?->payment_method)) }}
-                        (Manual)</span>
+                        ({{ $paymentTypeLabel }})</span>
                 </div>
                 <div class="flex border-b border-zinc-100 pb-1">
                     <span class="w-36 text-zinc-500 uppercase text-[10px] font-bold tracking-tight">Reference:</span>
@@ -115,9 +132,9 @@ new #[Layout('layouts.guest')] #[Title('Print Official Receipt')] class extends 
                 <div class="flex flex-col items-center">
                     @php
                         $qrData = "Receipt: {$receipt->receipt_number}\n"
-                            . "Student: {$receipt->payment->studentInvoice->student->matric_number}\n"
-                            . "Amount: ₦" . number_format($receipt->payment->amount_paid, 2) . "\n"
-                            . "Date: " . $receipt->issued_at->format('Y-m-d');
+                            . ($student ? "Student: {$payerIdentifier}\n" : "Applicant: {$payerIdentifier}\n")
+                            . "Amount: ₦" . number_format($receipt->payment?->amount_paid ?? 0, 2) . "\n"
+                            . "Date: " . ($receipt->issued_at?->format('Y-m-d') ?? '');
                     @endphp
                     <img src="https://api.qrserver.com/v1/create-qr-code/?size=100x100&data={{ urlencode($qrData) }}"
                         alt="Verification QR Code" class="size-20 border border-zinc-100 p-1 bg-white">

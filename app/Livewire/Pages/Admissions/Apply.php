@@ -7,9 +7,12 @@ use App\Models\ApplicationForm;
 use App\Models\Institution;
 use App\Models\Program;
 use App\Notifications\ApplicationSubmittedNotification;
+use App\Services\AdmissionPinService;
 use App\Services\PaystackService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
 use Livewire\Component;
@@ -38,6 +41,10 @@ class Apply extends Component
 
     public $phone;
 
+    public string $paymentOption = 'online';
+
+    public string $admissionPin = '';
+
     /** Holds the just-created applicant so we can proceed to payment in step 2. */
     public ?Applicant $applicant = null;
 
@@ -60,6 +67,12 @@ class Apply extends Component
         $this->mode = $newMode;
         $this->showConfirmation = false;
         $this->resetValidation();
+
+        if ($newMode === 'pin') {
+            $this->paymentOption = 'pin';
+        } elseif ($newMode === 'apply') {
+            $this->paymentOption = 'online';
+        }
     }
 
     public function setInstitutionFilter(?int $institutionId): void
@@ -67,7 +80,37 @@ class Apply extends Component
         $this->filterInstitution = $institutionId;
     }
 
-    public function selectForm(int $formId)
+    public function updatedApplicationFormId($value): void
+    {
+        if (! $value) {
+            $this->institution_id = null;
+            $this->selectedFormName = '';
+            $this->selectedFormAmount = null;
+            $this->isProgramLocked = false;
+            $this->program_id = '';
+
+            return;
+        }
+
+        $form = ApplicationForm::with('program')->find($value);
+        if (! $form) {
+            $this->institution_id = null;
+            $this->selectedFormName = '';
+            $this->selectedFormAmount = null;
+            $this->isProgramLocked = false;
+            $this->program_id = '';
+
+            return;
+        }
+
+        $this->institution_id = $form->institution_id;
+        $this->selectedFormName = $form->name;
+        $this->selectedFormAmount = (float) $form->amount;
+        $this->isProgramLocked = (bool) $form->program_id;
+        $this->program_id = $form->program_id ?: '';
+    }
+
+    public function selectForm(int $formId, ?string $paymentOption = null)
     {
         $form = ApplicationForm::with('program')->findOrFail($formId);
         $this->institution_id = $form->institution_id;
@@ -76,6 +119,10 @@ class Apply extends Component
         $this->selectedFormAmount = (float) $form->amount;
         $this->isProgramLocked = (bool) $form->program_id;
         $this->program_id = $form->program_id ?: '';
+        $this->paymentOption = in_array($paymentOption, ['online', 'pin'], true)
+            ? $paymentOption
+            : ($this->mode === 'pin' ? 'pin' : 'online');
+        $this->admissionPin = '';
         $this->resetValidation();
         $this->js('$flux.modal("purchase-form").show();');
     }
@@ -83,12 +130,25 @@ class Apply extends Component
     /**
      * Step 1 – validate, create the applicant record, send the portal-link email,
      * then show the "check your email" confirmation before redirecting to Paystack.
+     * When paymentOption === 'pin', delegates directly to PIN redemption to bypass Paystack.
      */
-    public function submit(): void
+    public function submit()
     {
+        if ($this->paymentOption === 'pin') {
+            return $this->submitWithPin(app(AdmissionPinService::class));
+        }
+
+        $this->email = strtolower(trim((string) $this->email));
+
         $this->validate([
             'institution_id' => 'required|exists:institutions,id',
-            'program_id' => 'required|exists:programs,id',
+            'program_id' => [
+                'required',
+                Rule::exists('programs', 'id')->where(function ($query) {
+                    $query->where('institution_id', $this->institution_id)
+                        ->where('status', 'active');
+                }),
+            ],
             'application_form_id' => 'required|exists:application_forms,id',
             'full_name' => 'required|string|max:255',
             'email' => 'required|email|max:255',
@@ -99,30 +159,33 @@ class Apply extends Component
         if (! $institution->isAdmissionActive()) {
             $this->addError('institution_id', 'Admissions are currently closed for this institution.');
 
-            return;
+            return null;
         }
 
         // If an application already exists for this email, show an informative error
-        $existing = Applicant::where('email', $this->email)->latest()->first();
+        $existing = Applicant::query()
+            ->whereRaw('LOWER(email) = ?', [$this->email])
+            ->latest()
+            ->first();
 
         if ($existing) {
             $this->addError('email', 'An application already exists for this email (Ref: '.$existing->application_number.'). Please check your inbox for the portal access link.');
 
-            return;
+            return null;
         }
 
         // Block emails that already belong to an enrolled user (student/staff) to prevent enrollment conflicts
-        if (DB::table('users')->where('email', $this->email)->exists()) {
+        if (DB::table('users')->whereRaw('LOWER(email) = ?', [$this->email])->exists()) {
             $this->addError('email', 'This email address is already registered as a system user. Please use a different email or contact the admissions office.');
 
-            return;
+            return null;
         }
 
         $applicant = Applicant::create([
             'application_number' => 'APP-'.date('Y').'-'.strtoupper(Str::random(6)),
-            'full_name' => $this->full_name,
+            'full_name' => trim((string) $this->full_name),
             'email' => $this->email,
-            'phone' => $this->phone,
+            'phone' => trim((string) $this->phone),
             'institution_id' => $this->institution_id,
             'program_id' => $this->program_id,
             'application_form_id' => $this->application_form_id,
@@ -137,6 +200,76 @@ class Apply extends Component
         $this->showConfirmation = true;
 
         $this->js('$flux.modal("purchase-form").close();');
+
+        return null;
+    }
+
+    /**
+     * Bypass Paystack by redeeming a valid physical general admission PIN.
+     */
+    public function submitWithPin(AdmissionPinService $pinService)
+    {
+        $this->email = strtolower(trim((string) $this->email));
+
+        if ($this->application_form_id && ! $this->institution_id) {
+            $this->updatedApplicationFormId($this->application_form_id);
+        }
+
+        $this->validate([
+            'application_form_id' => 'required|exists:application_forms,id',
+            'institution_id' => 'required|exists:institutions,id',
+            'program_id' => [
+                'required',
+                Rule::exists('programs', 'id')->where(function ($query) {
+                    $query->where('institution_id', $this->institution_id)
+                        ->where('status', 'active');
+                }),
+            ],
+            'full_name' => 'required|string|max:255',
+            'email' => 'required|email|max:255',
+            'phone' => 'required|string|max:20',
+            'admissionPin' => 'required|string|max:40',
+        ]);
+
+        $throttleKey = 'admission-pin-redeem:'.request()->ip();
+        if (RateLimiter::tooManyAttempts($throttleKey, 10)) {
+            $seconds = RateLimiter::availableIn($throttleKey);
+            $this->addError('admissionPin', "Too many PIN attempts. Please try again in {$seconds} seconds.");
+
+            return null;
+        }
+
+        RateLimiter::hit($throttleKey, 300);
+
+        $form = ApplicationForm::with('institution')->findOrFail($this->application_form_id);
+        $program = Program::findOrFail($this->program_id);
+
+        try {
+            $result = $pinService->redeemForNewApplication(
+                rawPin: $this->admissionPin,
+                form: $form,
+                program: $program,
+                applicantData: [
+                    'full_name' => (string) $this->full_name,
+                    'email' => (string) $this->email,
+                    'phone' => (string) $this->phone,
+                ],
+            );
+        } catch (\DomainException $e) {
+            $this->addError('admissionPin', $e->getMessage());
+
+            return null;
+        }
+
+        RateLimiter::clear($throttleKey);
+        $this->js('$flux.modal("purchase-form").close();');
+
+        return redirect()->route('applicant.portal', [
+            'application_number' => $result['applicant']->application_number,
+        ])->with('notify', [
+            'type' => 'success',
+            'message' => 'Admission PIN accepted! Please complete and submit your application credentials below.',
+        ]);
     }
 
     public function resumeApplication()
@@ -146,8 +279,9 @@ class Apply extends Component
             'resumePhone' => ['required'],
         ]);
 
-        $applicant = Applicant::where('email', $this->resumeEmail)
-            ->where('phone', $this->resumePhone)
+        $applicant = Applicant::query()
+            ->whereRaw('LOWER(email) = ?', [strtolower(trim($this->resumeEmail))])
+            ->where('phone', trim($this->resumePhone))
             ->first();
 
         if ($applicant) {
@@ -158,7 +292,7 @@ class Apply extends Component
     }
 
     /**
-     * Step 2 – applicant has acknowledged the email notice; now redirect to OPay.
+     * Step 2 – applicant has acknowledged the email notice; now redirect to Paystack.
      */
     public function proceedToPayment(PaystackService $paystackService)
     {
@@ -205,7 +339,11 @@ class Apply extends Component
             'formInstitutions' => $formInstitutions,
             'forms' => $filteredForms,
             'programs' => $this->institution_id
-                ? Program::where('institution_id', $this->institution_id)->orderBy('name')->get()
+                ? Program::query()
+                    ->where('institution_id', $this->institution_id)
+                    ->where('status', 'active')
+                    ->orderBy('name')
+                    ->get()
                 : [],
             'selectedProgram' => $this->isProgramLocked && $this->program_id
                 ? Program::find($this->program_id)

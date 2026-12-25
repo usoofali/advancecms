@@ -3,6 +3,8 @@
 use App\Models\Applicant;
 use App\Models\Institution;
 use App\Models\Program;
+use App\Services\AdmissionService;
+use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -16,6 +18,7 @@ new #[Title('Manage Applications')] #[Layout('layouts.app')] class extends Compo
     public string $statusFilter = '';
     public string $institutionFilter = '';
     public string $programFilter = '';
+    public ?int $deletingApplicantId = null;
 
     public function updatingSearch(): void
     {
@@ -39,10 +42,63 @@ new #[Title('Manage Applications')] #[Layout('layouts.app')] class extends Compo
 
         $user = auth()->user();
 
-        // If user is an Institutional Admin, lock the filter to their institution
-        if ($user->hasRole('Institutional Admin')) {
+        // Lock institution filter for any non-Super Admin user tied to an institution
+        if (! $user->hasRole('Super Admin') && $user->institution_id) {
             $this->institutionFilter = (string) $user->institution_id;
         }
+    }
+
+    public function confirmDeleteApplicant(int $applicantId): void
+    {
+        Gate::authorize('applications.delete');
+
+        $applicant = Applicant::find($applicantId);
+        if (! $applicant) {
+            return;
+        }
+
+        $user = auth()->user();
+        if (! $user->hasRole('Super Admin') && $user->institution_id && (int) $applicant->institution_id !== (int) $user->institution_id) {
+            abort(403, 'Unauthorized. This application belongs to another institution.');
+        }
+
+        $this->deletingApplicantId = $applicant->id;
+        $this->js('$flux.modal("delete-applicant-modal").show()');
+    }
+
+    public function deleteApplicant(AdmissionService $admissionService): void
+    {
+        Gate::authorize('applications.delete');
+
+        $applicant = $this->deletingApplicantId ? Applicant::find($this->deletingApplicantId) : null;
+        if (! $applicant) {
+            $this->deletingApplicantId = null;
+            $this->js('$flux.modal("delete-applicant-modal").close()');
+
+            return;
+        }
+
+        $user = auth()->user();
+        if (! $user->hasRole('Super Admin') && $user->institution_id && (int) $applicant->institution_id !== (int) $user->institution_id) {
+            abort(403, 'Unauthorized. This application belongs to another institution.');
+        }
+
+        try {
+            $appNo = $applicant->application_number;
+            $admissionService->deleteApplicant($applicant);
+            $this->dispatch('notify', [
+                'type' => 'success',
+                'message' => __('Application :ref deleted successfully.', ['ref' => $appNo]),
+            ]);
+        } catch (\DomainException $e) {
+            $this->dispatch('notify', [
+                'type' => 'error',
+                'message' => $e->getMessage(),
+            ]);
+        }
+
+        $this->deletingApplicantId = null;
+        $this->js('$flux.modal("delete-applicant-modal").close()');
     }
 
     public function with(): array
@@ -63,7 +119,9 @@ new #[Title('Manage Applications')] #[Layout('layouts.app')] class extends Compo
             $query->where('admission_status', $this->statusFilter);
         }
 
-        if ($this->institutionFilter) {
+        if (! $user->hasRole('Super Admin') && $user->institution_id) {
+            $query->where('institution_id', $user->institution_id);
+        } elseif ($this->institutionFilter) {
             $query->where('institution_id', $this->institutionFilter);
         }
 
@@ -72,10 +130,12 @@ new #[Title('Manage Applications')] #[Layout('layouts.app')] class extends Compo
         }
 
         $programs = [];
-        if ($this->institutionFilter) {
-            $programs = Program::where('institution_id', $this->institutionFilter)->get();
-        } elseif ($user->hasRole('Institutional Admin')) {
-             $programs = Program::where('institution_id', $user->institution_id)->get();
+        $effectiveInstitutionId = (! $user->hasRole('Super Admin') && $user->institution_id)
+            ? $user->institution_id
+            : $this->institutionFilter;
+
+        if ($effectiveInstitutionId) {
+            $programs = Program::where('institution_id', $effectiveInstitutionId)->get();
         }
 
         return [
@@ -83,6 +143,7 @@ new #[Title('Manage Applications')] #[Layout('layouts.app')] class extends Compo
             'institutions' => Institution::all(),
             'programs' => $programs,
             'isSuperAdmin' => $user->hasRole('Super Admin'),
+            'canDelete' => $user->can('applications.delete'),
         ];
     }
 }; ?>
@@ -205,7 +266,12 @@ new #[Title('Manage Applications')] #[Layout('layouts.app')] class extends Compo
                                 {{ $applicant->created_at->format('M j, Y') }}
                             </flux:table.cell>
                             <flux:table.cell class="text-right">
-                                <flux:button size="sm" variant="subtle" href="{{ route('cms.admissions.show', $applicant) }}" icon="eye" wire:navigate>{{ __('Review') }}</flux:button>
+                                <div class="inline-flex items-center gap-1.5">
+                                    <flux:button size="sm" variant="subtle" href="{{ route('cms.admissions.show', $applicant) }}" icon="eye" wire:navigate>{{ __('Review') }}</flux:button>
+                                    @if($canDelete)
+                                        <flux:button size="sm" variant="ghost" color="red" icon="trash" wire:click="confirmDeleteApplicant({{ $applicant->id }})" title="{{ __('Delete Application') }}" />
+                                    @endif
+                                </div>
                             </flux:table.cell>
                         </flux:table.row>
                     @empty
@@ -219,4 +285,24 @@ new #[Title('Manage Applications')] #[Layout('layouts.app')] class extends Compo
             </flux:table>
         </div>
     </flux:card>
+
+    @if($canDelete)
+        <flux:modal name="delete-applicant-modal" class="w-full max-w-md">
+            <form wire:submit="deleteApplicant" class="space-y-5">
+                <div>
+                    <flux:heading size="lg">{{ __('Delete Application?') }}</flux:heading>
+                    <flux:subheading>{{ __('Only abandoned unpaid, rejected, or already-enrolled applications can be deleted. Enrolled students retain their invoices, payments, and receipts.') }}</flux:subheading>
+                </div>
+
+                <div class="flex justify-end gap-2">
+                    <flux:modal.close>
+                        <flux:button variant="ghost" type="button">{{ __('Cancel') }}</flux:button>
+                    </flux:modal.close>
+                    <flux:button type="submit" variant="danger" wire:loading.attr="disabled">
+                        {{ __('Delete Application') }}
+                    </flux:button>
+                </div>
+            </form>
+        </flux:modal>
+    @endif
 </div>

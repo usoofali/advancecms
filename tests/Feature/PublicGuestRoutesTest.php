@@ -87,7 +87,8 @@ it('renders /apply, supports institution filtering, and pre-selects program for 
     $this->get(route('apply'))
         ->assertSuccessful()
         ->assertSee('CHEW Admission Form')
-        ->assertSee('Beta General Form');
+        ->assertSee('Beta General Form')
+        ->assertSee('Use Admission PIN');
 
     Livewire::test(Apply::class)
         ->call('setInstitutionFilter', $instA->id)

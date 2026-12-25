@@ -62,4 +62,9 @@ class Applicant extends Model
     {
         return $this->hasMany(StudentInvoice::class);
     }
+
+    public function admissionPin(): HasOne
+    {
+        return $this->hasOne(AdmissionPin::class);
+    }
 }

@@ -5,8 +5,10 @@ namespace App\Http\Controllers;
 use App\Models\Applicant;
 use App\Models\Payment;
 use App\Models\Receipt;
+use App\Models\StudentInvoice;
 use App\Services\PaystackService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
@@ -196,38 +198,57 @@ class PaystackController extends Controller
      */
     protected function processSuccessfulPayment(Payment $payment, array $gatewayData)
     {
-        $payment->update([
-            'status' => 'success',
-            'gateway_order_no' => $gatewayData['reference'] ?? $payment->gateway_order_no,
-            'metadata' => array_merge($payment->metadata ?? [], ['gateway_payload' => $gatewayData]),
-        ]);
+        $studentInvoice = DB::transaction(function () use ($payment, $gatewayData): ?StudentInvoice {
+            $lockedPayment = Payment::query()
+                ->with('receipt')
+                ->lockForUpdate()
+                ->find($payment->id);
 
-        $studentInvoice = $payment->studentInvoice;
-        $newAmountPaid = $studentInvoice->amount_paid + $payment->amount_paid;
-        $newBalance = $studentInvoice->total_amount - $newAmountPaid;
+            if (! $lockedPayment || $lockedPayment->status === 'success') {
+                return null;
+            }
 
-        $studentInvoice->update([
-            'amount_paid' => $newAmountPaid,
-            'balance' => max(0, $newBalance),
-        ]);
+            $lockedInvoice = $lockedPayment->student_invoice_id
+                ? StudentInvoice::query()->with('applicant')->lockForUpdate()->find($lockedPayment->student_invoice_id)
+                : null;
 
-        if ($studentInvoice->balance <= 0) {
-            $studentInvoice->update(['status' => 'paid']);
-        } elseif ($studentInvoice->amount_paid > 0) {
-            $studentInvoice->update(['status' => 'partial']);
-        }
-
-        // Generate Receipt if not exists
-        if (! $payment->receipt) {
-            Receipt::create([
-                'institution_id' => $payment->institution_id,
-                'payment_id' => $payment->id,
-                'receipt_number' => 'REC-'.strtoupper(Str::random(10)),
-                'issued_at' => now(),
+            $lockedPayment->update([
+                'status' => 'success',
+                'gateway_order_no' => $gatewayData['reference'] ?? $lockedPayment->gateway_order_no,
+                'metadata' => array_merge($lockedPayment->metadata ?? [], ['gateway_payload' => $gatewayData]),
             ]);
-        }
 
-        if ($studentInvoice->applicant_id) {
+            if ($lockedInvoice) {
+                $newAmountPaid = round((float) $lockedInvoice->amount_paid + (float) $lockedPayment->amount_paid, 2);
+                $newBalance = max(0.0, round((float) $lockedInvoice->total_amount - $newAmountPaid, 2));
+
+                $lockedInvoice->update([
+                    'amount_paid' => $newAmountPaid,
+                    'balance' => $newBalance,
+                    'status' => $newBalance <= 0.0 ? 'paid' : ($newAmountPaid > 0.0 ? 'partial' : $lockedInvoice->status),
+                ]);
+            }
+
+            // Generate Receipt if not exists
+            if (! $lockedPayment->receipt) {
+                do {
+                    $receiptNumber = 'REC-'.strtoupper(Str::random(10));
+                } while (Receipt::query()->where('receipt_number', $receiptNumber)->exists());
+
+                Receipt::create([
+                    'institution_id' => $lockedPayment->institution_id,
+                    'payment_id' => $lockedPayment->id,
+                    'receipt_number' => $receiptNumber,
+                    'issued_at' => now(),
+                ]);
+            }
+
+            return $lockedInvoice;
+        });
+
+        $payment->refresh();
+
+        if ($studentInvoice && $studentInvoice->applicant_id) {
             $applicant = $studentInvoice->applicant;
             if ($applicant && $applicant->admission_status === 'admitted' && ! $applicant->enrolled_at) {
                 $pct = $studentInvoice->total_amount > 0

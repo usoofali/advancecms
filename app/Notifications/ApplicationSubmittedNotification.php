@@ -35,23 +35,33 @@ class ApplicationSubmittedNotification extends Notification implements ShouldQue
      */
     public function toMail(object $notifiable): MailMessage
     {
+        $this->applicant->loadMissing(['applicationForm.institution', 'institution', 'program']);
+
+        $institution = $this->applicant->applicationForm?->institution ?? $this->applicant->institution;
+        $institutionName = $institution?->name ?? config('app.name');
+
         return (new MailMessage)
-            ->subject('['.config('app.name').'] Admission Application Received - '.$this->applicant->application_number)
+            ->from((string) config('mail.from.address'), $institutionName)
+            ->subject('['.$institutionName.'] Admission Application Received - '.$this->applicant->application_number)
+            ->markdown('vendor.notifications.email', [
+                'brandName' => $institutionName,
+                'institution' => $institution,
+            ])
             ->greeting('Hello '.$this->applicant->full_name.',')
             ->line('Your application for admission has been received successfully.')
             ->line('Application Reference: **'.$this->applicant->application_number.'**')
-            ->line('Program: **'.$this->applicant->program->name.'**')
-            ->line('Institution: **'.$this->applicant->institution->name.'**')
+            ->line('Program: **'.($this->applicant->program?->name ?? 'N/A').'**')
+            ->line('Institution: **'.$institutionName.'**')
             ->action('Access Applicant Dashboard', route('applicant.portal', $this->applicant->application_number))
             ->line('Please keep your application reference safe as you will need it to track your status and complete your registration.')
             ->line('Thank you for choosing us!')
-            ->salutation('Best regards, '.config('app.name').' Admissions');
+            ->salutation('Best regards, '.$institutionName.' Admissions');
     }
 
     /**
      * Get the array representation of the notification.
      *
-     * @return array<string, mixed>
+     * @return array<int, mixed>
      */
     public function toArray(object $notifiable): array
     {

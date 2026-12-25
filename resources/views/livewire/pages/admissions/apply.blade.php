@@ -88,28 +88,47 @@
                 </div>
 
             @else
-                {{-- Step 1: Application Forms or Resume --}}
+                {{-- Step 1: Application Forms, Admission PIN, or Resume --}}
                 <div class="text-center max-w-2xl mx-auto mb-6 sm:mb-8 space-y-2">
                     <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-accent/15 text-accent-content border border-accent/25">
                         <span class="size-1.5 rounded-full bg-accent animate-pulse"></span>
                         {{ __('Online Admissions') }}
                     </span>
                     <flux:heading size="xl" class="text-2xl sm:text-3xl font-bold tracking-tight">
-                        {{ $mode === 'apply' ? __('Purchase Application Form') : __('Resume Application') }}
+                        @if($mode === 'pin')
+                            {{ __('Apply with Admission PIN') }}
+                        @elseif($mode === 'resume')
+                            {{ __('Resume Application') }}
+                        @else
+                            {{ __('Purchase Application Form') }}
+                        @endif
                     </flux:heading>
                     <flux:subheading class="text-sm sm:text-base">
-                        {{ $mode === 'apply' ? __('Select an active admission form below to start your application.') : __('Enter your application email and phone number to return to your portal.') }}
+                        @if($mode === 'pin')
+                            {{ __('Already purchased a physical Admission PIN from the admissions office? Select your form and program, enter your PIN, and continue directly to registration.') }}
+                        @elseif($mode === 'resume')
+                            {{ __('Enter your application email and phone number to return to your portal.') }}
+                        @else
+                            {{ __('Select an active admission form below to pay online or apply with a physical Admission PIN.') }}
+                        @endif
                     </flux:subheading>
                 </div>
 
                 {{-- Mode Switcher --}}
-                <div class="max-w-md mx-auto flex items-center justify-center gap-1.5 mb-8 p-1 bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-200/80 dark:border-zinc-700/80 rounded-xl">
+                <div class="max-w-xl mx-auto flex items-center justify-center gap-1.5 mb-8 p-1 bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-200/80 dark:border-zinc-700/80 rounded-xl">
                     <button
                         wire:click="setMode('apply')"
                         type="button"
                         class="flex-1 py-2 px-3 text-sm font-semibold rounded-lg transition-all {{ $mode === 'apply' ? 'bg-accent text-accent-foreground shadow-sm' : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white' }}"
                     >
                         {{ __('New Application') }}
+                    </button>
+                    <button
+                        wire:click="setMode('pin')"
+                        type="button"
+                        class="flex-1 py-2 px-3 text-sm font-semibold rounded-lg transition-all {{ $mode === 'pin' ? 'bg-accent text-accent-foreground shadow-sm' : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white' }}"
+                    >
+                        {{ __('Use Admission PIN') }}
                     </button>
                     <button
                         wire:click="setMode('resume')"
@@ -120,7 +139,7 @@
                     </button>
                 </div>
 
-                @if($mode === 'apply')
+                @if(in_array($mode, ['apply', 'pin'], true))
                     <div class="space-y-6">
                         {{-- Multi-institution filter pills when multiple institutions have open forms --}}
                         @if($formInstitutions->count() > 1)
@@ -195,10 +214,17 @@
                                     </div>
 
                                     <div class="pt-5 mt-auto">
-                                        <flux:button variant="primary" class="w-full" wire:click="selectForm({{ $form->id }})" wire:loading.attr="disabled">
-                                            <span wire:loading.remove wire:target="selectForm({{ $form->id }})">{{ __('Purchase Form') }}</span>
-                                            <span wire:loading wire:target="selectForm({{ $form->id }})">{{ __('Loading...') }}</span>
-                                        </flux:button>
+                                        @if($mode === 'pin')
+                                            <flux:button variant="primary" class="w-full" wire:click="selectForm({{ $form->id }}, 'pin')" wire:loading.attr="disabled">
+                                                <span wire:loading.remove wire:target="selectForm({{ $form->id }}, 'pin')">{{ __('Apply with PIN') }}</span>
+                                                <span wire:loading wire:target="selectForm({{ $form->id }}, 'pin')">{{ __('Loading...') }}</span>
+                                            </flux:button>
+                                        @else
+                                            <flux:button variant="primary" class="w-full" wire:click="selectForm({{ $form->id }}, 'online')" wire:loading.attr="disabled">
+                                                <span wire:loading.remove wire:target="selectForm({{ $form->id }}, 'online')">{{ __('Purchase Form') }}</span>
+                                                <span wire:loading wire:target="selectForm({{ $form->id }}, 'online')">{{ __('Loading...') }}</span>
+                                            </flux:button>
+                                        @endif
                                     </div>
                                 </flux:card>
                             @empty
@@ -213,11 +239,13 @@
                         </div>
                     </div>
 
-                    {{-- Purchase Form Modal --}}
+                    {{-- Purchase Form / Apply with PIN Modal --}}
                     <flux:modal name="purchase-form" class="w-[calc(100vw-2rem)] max-w-md">
                         <form wire:submit="submit" class="space-y-5">
                             <div>
-                                <flux:heading size="lg">{{ __('Complete Purchase') }}</flux:heading>
+                                <flux:heading size="lg">
+                                    {{ $paymentOption === 'pin' ? __('Apply with Admission PIN') : __('Complete Purchase') }}
+                                </flux:heading>
                                 <flux:subheading>
                                     @if($selectedFormName)
                                         <span class="font-medium text-zinc-700 dark:text-zinc-200">{{ $selectedFormName }}</span>
@@ -229,6 +257,26 @@
                                     @endif
                                 </flux:subheading>
                             </div>
+
+                            @if($mode === 'apply')
+                                {{-- Payment Option Toggle --}}
+                                <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700">
+                                    <button
+                                        type="button"
+                                        wire:click="$set('paymentOption', 'online')"
+                                        class="py-2 px-2.5 text-xs font-semibold rounded-lg transition-all {{ $paymentOption === 'online' ? 'bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white shadow-sm' : 'text-zinc-600 dark:text-zinc-400' }}"
+                                    >
+                                        {{ __('Pay Online') }}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        wire:click="$set('paymentOption', 'pin')"
+                                        class="py-2 px-2.5 text-xs font-semibold rounded-lg transition-all {{ $paymentOption === 'pin' ? 'bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white shadow-sm' : 'text-zinc-600 dark:text-zinc-400' }}"
+                                    >
+                                        {{ __('Use General Admission PIN') }}
+                                    </button>
+                                </div>
+                            @endif
 
                             <div class="space-y-4">
                                 @if($isProgramLocked && $selectedProgram)
@@ -246,6 +294,19 @@
                                     </flux:select>
                                 @endif
 
+                                @if($paymentOption === 'pin')
+                                    <flux:field>
+                                        <flux:label>{{ __('Admission PIN') }}</flux:label>
+                                        <flux:input
+                                            wire:model="admissionPin"
+                                            placeholder="{{ __('e.g. ABCD-EFGH-JKLM') }}"
+                                            class="font-mono uppercase"
+                                            required
+                                        />
+                                        <flux:error name="admissionPin" />
+                                    </flux:field>
+                                @endif
+
                                 <flux:input wire:model="full_name" :label="__('Full Name')" placeholder="John Doe" required />
 
                                 <flux:input wire:model="email" type="email" :label="__('Email Address')" placeholder="john@example.com" required />
@@ -258,12 +319,15 @@
                                     <flux:button variant="ghost" type="button" class="w-full sm:w-auto">{{ __('Cancel') }}</flux:button>
                                 </flux:modal.close>
                                 <flux:button type="submit" variant="primary" class="w-full sm:w-auto" wire:loading.attr="disabled">
-                                    <span wire:loading.remove wire:target="submit">{{ __('Proceed to Payment') }}</span>
+                                    <span wire:loading.remove wire:target="submit">
+                                        {{ $paymentOption === 'pin' ? __('Verify PIN & Continue Registration') : __('Proceed to Payment') }}
+                                    </span>
                                     <span wire:loading wire:target="submit">{{ __('Processing...') }}</span>
                                 </flux:button>
                             </div>
                         </form>
                     </flux:modal>
+
                 @else
                     <form wire:submit="resumeApplication" class="max-w-lg mx-auto space-y-6">
                         <div class="space-y-4 shadow-sm border border-zinc-200 dark:border-zinc-700/80 bg-zinc-50/70 dark:bg-zinc-800/40 rounded-2xl p-5 sm:p-6">

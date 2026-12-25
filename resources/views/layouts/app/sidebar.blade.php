@@ -95,7 +95,7 @@
                 </flux:sidebar.group>
             @endcanany
 
-            @canany(['applications.view', 'application_forms.view', 'applications.notify', 'students.create'])
+            @canany(['applications.view', 'application_forms.view', 'applications.notify', 'students.create', 'admission_pins.view'])
                 <flux:sidebar.group :heading="__('Admissions')" class="grid" expandable expanded="false">
                     @can('students.create')
                         <flux:sidebar.item icon="user-plus" icon:class="text-blue-500 dark:text-blue-400"
@@ -133,6 +133,14 @@
                             :href="route('cms.admissions.forms.index')" :current="request()->routeIs('cms.admissions.forms.*')"
                             wire:navigate>
                             {{ __('Admission Forms') }}
+                        </flux:sidebar.item>
+                    @endcan
+
+                    @can('admission_pins.view')
+                        <flux:sidebar.item icon="ticket" icon:class="text-cyan-500 dark:text-cyan-400"
+                            :href="route('cms.admissions.pins.index')" :current="request()->routeIs('cms.admissions.pins.*')"
+                            wire:navigate>
+                            {{ __('Admission PINs') }}
                         </flux:sidebar.item>
                     @endcan
                 </flux:sidebar.group>

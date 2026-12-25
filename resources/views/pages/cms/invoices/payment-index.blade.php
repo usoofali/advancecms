@@ -4,6 +4,7 @@ use App\Mail\PaymentApproved;
 use App\Mail\PaymentRejected;
 use App\Models\Payment;
 use App\Models\Receipt;
+use App\Models\StudentInvoice;
 use App\Services\ActivityLogger;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -103,45 +104,94 @@ new #[Layout('layouts.app')] #[Title('Verify Payments')] class extends Component
     {
         Gate::authorize('payments.verify');
 
-        $payment = $this->paymentQueryForCurrentUser()
-            ->whereKey($this->approvingPaymentId)
-            ->where('status', 'pending')
-            ->first();
+        $approvedPayment = null;
 
-        if (!$payment) {
+        try {
+            $approvedPayment = DB::transaction(function (): ?Payment {
+                $payment = $this->paymentQueryForCurrentUser()
+                    ->whereKey($this->approvingPaymentId)
+                    ->where('status', 'pending')
+                    ->lockForUpdate()
+                    ->first();
+
+                if (! $payment) {
+                    return null;
+                }
+
+                $studentInvoice = $payment->student_invoice_id
+                    ? StudentInvoice::query()->lockForUpdate()->find($payment->student_invoice_id)
+                    : null;
+
+                if (! $studentInvoice || $studentInvoice->isOrphan()) {
+                    throw new \DomainException(__('Cannot approve a payment for an orphaned or missing invoice.'));
+                }
+
+                if ($studentInvoice->status === 'cancelled') {
+                    throw new \DomainException(__('Cannot approve a payment for a cancelled invoice.'));
+                }
+
+                $remainingBalance = round((float) $studentInvoice->balance, 2);
+                $paymentAmount = round((float) $payment->amount_paid, 2);
+                if ($paymentAmount > $remainingBalance) {
+                    throw new \DomainException(
+                        __('Payment amount exceeds the remaining invoice balance of ₦').number_format($remainingBalance, 2).'.'
+                    );
+                }
+
+                $payment->update(['status' => 'success']);
+
+                $newAmountPaid = round((float) $studentInvoice->amount_paid + $paymentAmount, 2);
+                $newBalance = max(0.0, round((float) $studentInvoice->total_amount - $newAmountPaid, 2));
+                $newStatus = $newBalance <= 0.0 ? 'paid' : ($newAmountPaid > 0.0 ? 'partial' : $studentInvoice->status);
+
+                $studentInvoice->update([
+                    'amount_paid' => $newAmountPaid,
+                    'balance' => $newBalance,
+                    'status' => $newStatus,
+                ]);
+
+                if (! $payment->receipt()->exists()) {
+                    do {
+                        $receiptNumber = 'REC-'.strtoupper(Str::random(10));
+                    } while (Receipt::query()->where('receipt_number', $receiptNumber)->exists());
+
+                    Receipt::create([
+                        'institution_id' => $payment->institution_id,
+                        'payment_id' => $payment->id,
+                        'receipt_number' => $receiptNumber,
+                        'issued_at' => now(),
+                    ]);
+                }
+
+                return $payment->fresh();
+            });
+        } catch (\DomainException $e) {
+            $this->approvingPaymentId = null;
+            $this->js('$flux.modal("confirm-approval").close()');
+            $this->dispatch('notify', [
+                'type' => 'error',
+                'message' => $e->getMessage(),
+            ]);
+
             return;
         }
 
-        $payment->update(['status' => 'success']);
+        if (! $approvedPayment) {
+            $this->approvingPaymentId = null;
+            $this->js('$flux.modal("confirm-approval").close()');
 
-        // Update Student Invoice balance
-        $studentInvoice = $payment->studentInvoice;
-        $studentInvoice->update([
-            'amount_paid' => $studentInvoice->amount_paid + $payment->amount_paid,
-            'balance' => $studentInvoice->total_amount - ($studentInvoice->amount_paid + $payment->amount_paid),
-        ]);
-
-        // Check if fully paid
-        if ($studentInvoice->balance <= 0) {
-            $studentInvoice->update(['status' => 'paid']);
-        } elseif ($studentInvoice->amount_paid > 0) {
-            $studentInvoice->update(['status' => 'partial']);
+            return;
         }
 
-        // Generate Receipt
-        $receipt = Receipt::create([
-            'institution_id' => $payment->institution_id,
-            'payment_id' => $payment->id,
-            'receipt_number' => 'REC-' . strtoupper(Str::random(10)), // Simple unique ref
-            'issued_at' => now(),
-        ]);
-
         // Reload payment with relationships for the email
-        $payment->load(['studentInvoice.student', 'studentInvoice.invoice', 'receipt']);
+        $approvedPayment->load(['studentInvoice.student', 'studentInvoice.applicant', 'studentInvoice.invoice', 'receipt']);
 
-        // Send Email Notification
-        if ($payment->studentInvoice?->student?->email) {
-            Mail::to($payment->studentInvoice->student->email)->send(new PaymentApproved($payment));
+        // Send Email Notification (student or applicant fallback)
+        $recipientEmail = $approvedPayment->studentInvoice?->student?->email
+            ?? $approvedPayment->studentInvoice?->applicant?->email;
+
+        if ($recipientEmail) {
+            Mail::to($recipientEmail)->send(new PaymentApproved($approvedPayment));
         }
 
         $this->approvingPaymentId = null;
@@ -175,11 +225,14 @@ new #[Layout('layouts.app')] #[Title('Verify Payments')] class extends Component
         $payment->update(['status' => 'failed']);
 
         // Reload payment with relationships for the email
-        $payment->load(['studentInvoice.student', 'studentInvoice.invoice']);
+        $payment->load(['studentInvoice.student', 'studentInvoice.applicant', 'studentInvoice.invoice']);
 
-        // Send Email Notification
-        if ($payment->studentInvoice?->student?->email) {
-            Mail::to($payment->studentInvoice->student->email)->send(new PaymentRejected($payment));
+        // Send Email Notification (student or applicant fallback)
+        $recipientEmail = $payment->studentInvoice?->student?->email
+            ?? $payment->studentInvoice?->applicant?->email;
+
+        if ($recipientEmail) {
+            Mail::to($recipientEmail)->send(new PaymentRejected($payment));
         }
 
         $this->rejectingPaymentId = null;

@@ -95,7 +95,17 @@ new #[Layout('layouts.guest')] #[Title('Print Application Receipt')] class exten
                 </div>
                 <div class="flex flex-col sm:flex-row print:flex-row gap-0.5 sm:gap-2 py-2">
                     <span class="sm:w-36 print:w-36 text-zinc-500 uppercase text-[10px] font-bold tracking-tight shrink-0">Payment Method:</span>
-                    <span class="flex-1 uppercase font-semibold text-zinc-700 text-xs">{{ str_replace('_', ' ', strtoupper($receipt->payment?->payment_method ?? '')) }}</span>
+                    @php
+                        $isPinPayment = ($receipt->payment?->metadata['payment_source'] ?? null) === 'general_admission_pin';
+                        $pinSerial = $receipt->payment?->metadata['serial_number'] ?? null;
+                    @endphp
+                    <span class="flex-1 uppercase font-semibold text-zinc-700 text-xs">
+                        @if($isPinPayment)
+                            CASH (ADMISSION PIN){{ $pinSerial ? " · {$pinSerial}" : '' }}
+                        @else
+                            {{ str_replace('_', ' ', strtoupper($receipt->payment?->payment_method ?? '')) }}
+                        @endif
+                    </span>
                 </div>
                 <div class="flex flex-col sm:flex-row print:flex-row gap-0.5 sm:gap-2 py-2">
                     <span class="sm:w-36 print:w-36 text-zinc-500 uppercase text-[10px] font-bold tracking-tight shrink-0">Reference:</span>

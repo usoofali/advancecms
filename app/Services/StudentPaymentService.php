@@ -27,7 +27,7 @@ class StudentPaymentService
 
         $payment = DB::transaction(function () use ($studentInvoice, $amount, $paymentMethod, $reference, $markAsPaid, &$lockedInvoice): Payment {
             $lockedInvoice = StudentInvoice::query()
-                ->with(['invoice', 'student'])
+                ->with(['invoice', 'student', 'applicant'])
                 ->lockForUpdate()
                 ->findOrFail($studentInvoice->id);
 
@@ -66,6 +66,7 @@ class StudentPaymentService
 
             $payment = $lockedInvoice->payments()->create([
                 'institution_id' => $lockedInvoice->institution_id,
+                'applicant_id' => $lockedInvoice->applicant_id,
                 'amount_paid' => $normalizedAmount,
                 'payment_method' => $paymentMethod,
                 'payment_type' => 'manual',
@@ -99,10 +100,11 @@ class StudentPaymentService
             return $payment;
         });
 
-        if ($markAsPaid && $lockedInvoice?->student?->email) {
-            $payment->load(['studentInvoice.student', 'studentInvoice.invoice', 'receipt']);
+        $recipientEmail = $lockedInvoice?->student?->email ?? $lockedInvoice?->applicant?->email;
+        if ($markAsPaid && $recipientEmail) {
+            $payment->load(['studentInvoice.student', 'studentInvoice.applicant', 'studentInvoice.invoice', 'receipt']);
             try {
-                Mail::to($lockedInvoice->student->email)->send(new PaymentApproved($payment));
+                Mail::to($recipientEmail)->send(new PaymentApproved($payment));
             } catch (\Throwable $e) {
                 Log::warning('Failed to send payment approved notification email.', [
                     'payment_id' => $payment->id,
@@ -111,13 +113,15 @@ class StudentPaymentService
             }
         }
 
-        $studentName = $lockedInvoice?->student?->full_name ?? "Student #{$studentInvoice->student_id}";
+        $payerName = $lockedInvoice?->student?->full_name
+            ?? $lockedInvoice?->applicant?->full_name
+            ?? ($studentInvoice->student_id ? "Student #{$studentInvoice->student_id}" : "Applicant #{$studentInvoice->applicant_id}");
         $invoiceTitle = $lockedInvoice?->invoice?->title ?? "Invoice #{$studentInvoice->invoice_id}";
 
         ActivityLogger::log(
             action: $markAsPaid ? 'approved' : 'created',
             module: 'Payments',
-            description: ($markAsPaid ? 'Recorded and verified' : 'Recorded pending').' payment of ₦'.number_format((float) $payment->amount_paid, 2)." for {$studentName} ({$invoiceTitle})",
+            description: ($markAsPaid ? 'Recorded and verified' : 'Recorded pending').' payment of ₦'.number_format((float) $payment->amount_paid, 2)." for {$payerName} ({$invoiceTitle})",
             subject: $payment,
             subjectLabel: $payment->reference,
             institutionId: (int) ($lockedInvoice?->institution_id ?? $payment->institution_id)

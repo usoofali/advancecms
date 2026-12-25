@@ -398,3 +398,64 @@ it('embeds per-PIN QR URL on printable cards and auto-prefills valid scanned PIN
             ->assertSet('admissionPin', '');
     }
 });
+
+it('downloads an individual admission PIN card as JPEG and PDF with RBAC and institution scoping', function (): void {
+    $data = createPinFixtures();
+    $pinService = app(AdmissionPinService::class);
+
+    $batch = $pinService->generateBatch(
+        institution: $data['institution'],
+        quantity: 1,
+        title: 'Single Card Export Batch',
+        createdBy: $data['officer'],
+    );
+    $pin = $batch->pins()->first();
+
+    $otherInstitution = Institution::factory()->create(['name' => 'Other School', 'acronym' => 'OTH']);
+    $otherOfficer = User::factory()->for($otherInstitution)->withRole('Admission Officer')->create();
+    $student = User::factory()->for($data['institution'])->withRole('Student')->create();
+
+    // Guest -> redirect to login
+    $this->get(route('cms.admissions.pins.download', ['pin' => $pin, 'format' => 'jpeg']))
+        ->assertRedirect(route('login'));
+
+    // Student -> 403
+    $this->actingAs($student)
+        ->get(route('cms.admissions.pins.download', ['pin' => $pin, 'format' => 'jpeg']))
+        ->assertForbidden();
+
+    // Cross-institution Admission Officer -> 403
+    $this->actingAs($otherOfficer)
+        ->get(route('cms.admissions.pins.download', ['pin' => $pin, 'format' => 'pdf']))
+        ->assertForbidden();
+
+    // Authorized Admission Officer -> valid JPEG download
+    $jpegResponse = $this->actingAs($data['officer'])
+        ->get(route('cms.admissions.pins.download', ['pin' => $pin, 'format' => 'jpeg']));
+
+    $jpegResponse->assertSuccessful()
+        ->assertHeader('Content-Type', 'image/jpeg')
+        ->assertHeader('X-Content-Type-Options', 'nosniff');
+
+    expect(substr((string) $jpegResponse->getContent(), 0, 3))->toBe("\xFF\xD8\xFF");
+
+    // Authorized Admission Officer -> valid PDF download
+    $pdfResponse = $this->actingAs($data['officer'])
+        ->get(route('cms.admissions.pins.download', ['pin' => $pin, 'format' => 'pdf']));
+
+    $pdfResponse->assertSuccessful()
+        ->assertHeader('Content-Type', 'application/pdf')
+        ->assertHeader('X-Content-Type-Options', 'nosniff');
+
+    expect(str_starts_with((string) $pdfResponse->getContent(), '%PDF-1.4'))->toBeTrue();
+
+    // Invalid format -> 404
+    $this->actingAs($data['officer'])
+        ->get("/admissions/pins/{$pin->id}/download/gif")
+        ->assertNotFound();
+
+    // PIN index exposes individual JPEG and PDF download links
+    Livewire::test('pages::cms.admissions.pin-index')
+        ->assertSee('Download JPEG')
+        ->assertSee('Download PDF');
+});

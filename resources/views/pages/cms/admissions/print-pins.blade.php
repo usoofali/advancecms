@@ -164,6 +164,17 @@ new #[Layout('layouts.guest')] #[Title('Print Admission PIN Cards')] class exten
                             <span class="text-[8px] font-semibold uppercase tracking-wider text-zinc-400 mt-0.5">{{ __('Scan to Apply') }}</span>
                         </div>
                     </div>
+
+                    <div class="print:hidden mt-3 pt-2 border-t border-zinc-100 flex items-center justify-end gap-2">
+                        <a href="{{ route('cms.admissions.pins.download', ['pin' => $pin, 'format' => 'jpeg']) }}"
+                            class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold bg-zinc-100 hover:bg-zinc-200 text-zinc-700 transition-colors">
+                            {{ __('JPEG') }}
+                        </a>
+                        <a href="{{ route('cms.admissions.pins.download', ['pin' => $pin, 'format' => 'pdf']) }}"
+                            class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold bg-zinc-100 hover:bg-zinc-200 text-zinc-700 transition-colors">
+                            {{ __('PDF') }}
+                        </a>
+                    </div>
                 </div>
             @endforeach
         </div>

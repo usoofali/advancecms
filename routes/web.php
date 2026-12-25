@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Cms\AdmissionPinCardDownloadController;
 use App\Http\Controllers\Cms\IdCardPrintController;
 use App\Http\Controllers\Cms\ImportTemplateDownloadController;
 use App\Http\Controllers\Cms\Student\CaAttemptSubmissionController;
@@ -99,6 +100,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->middleware('can:admission_pins.view');
     Route::livewire('admissions/pins/batches/{batch}/print', 'pages::cms.admissions.print-pins')
         ->name('cms.admissions.pins.print')
+        ->middleware('can:admission_pins.print');
+    Route::get('admissions/pins/{pin}/download/{format}', AdmissionPinCardDownloadController::class)
+        ->whereIn('format', ['jpeg', 'pdf'])
+        ->name('cms.admissions.pins.download')
         ->middleware('can:admission_pins.print');
 
     // Application Form Management

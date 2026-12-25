@@ -581,7 +581,6 @@ new #[Layout('layouts.app')] #[Title('Admission PINs')] class extends Component
                     <flux:table.column>{{ __('PIN Code') }}</flux:table.column>
                     <flux:table.column>{{ __('Status') }}</flux:table.column>
                     <flux:table.column>{{ __('Redeemed By') }}</flux:table.column>
-                    <flux:table.column>{{ __('Printed') }}</flux:table.column>
                     <flux:table.column class="text-right">{{ __('Actions') }}</flux:table.column>
                 </flux:table.columns>
                 <flux:table.rows>
@@ -597,9 +596,14 @@ new #[Layout('layouts.app')] #[Title('Admission PINs')] class extends Component
                                     <span class="font-mono text-xs font-bold tracking-wider">
                                         {{ isset($revealedPinIds[$pin->id]) ? $pin->formattedPin() : $pin->maskedPin() }}
                                     </span>
-                                    <flux:button size="xs" variant="ghost" wire:click="toggleRevealPin({{ $pin->id }})">
-                                        {{ isset($revealedPinIds[$pin->id]) ? __('Hide') : __('Reveal') }}
-                                    </flux:button>
+                                    <flux:button
+                                        size="xs"
+                                        variant="ghost"
+                                        :icon="isset($revealedPinIds[$pin->id]) ? 'eye-slash' : 'eye'"
+                                        wire:click="toggleRevealPin({{ $pin->id }})"
+                                        :title="isset($revealedPinIds[$pin->id]) ? __('Hide PIN') : __('Reveal PIN')"
+                                        :aria-label="isset($revealedPinIds[$pin->id]) ? __('Hide PIN') : __('Reveal PIN')"
+                                    />
                                 </div>
                             </flux:table.cell>
                             <flux:table.cell>
@@ -622,26 +626,39 @@ new #[Layout('layouts.app')] #[Title('Admission PINs')] class extends Component
                                     <span class="text-zinc-400">—</span>
                                 @endif
                             </flux:table.cell>
-                            <flux:table.cell class="text-xs text-zinc-500">
-                                @if($pin->printed_at)
-                                    {{ $pin->printed_at->format('M j, Y') }} ({{ $pin->print_count }}×)
-                                @else
-                                    <span class="text-zinc-400">{{ __('Not yet') }}</span>
-                                @endif
-                            </flux:table.cell>
                             <flux:table.cell class="text-right">
-                                @if($canVoid && $pin->status === \App\Models\AdmissionPin::STATUS_ACTIVE)
-                                    <flux:button size="xs" variant="ghost" color="red" wire:click="openVoidPinModal({{ $pin->id }})">
-                                        {{ __('Void') }}
-                                    </flux:button>
-                                @else
-                                    <span class="text-xs text-zinc-400">—</span>
-                                @endif
+                                <div class="inline-flex items-center justify-end gap-1.5">
+                                    @if($canPrint)
+                                        <flux:dropdown position="bottom" align="end">
+                                            <flux:button size="xs" variant="outline" icon="arrow-down-tray">
+                                                {{ __('Card') }}
+                                            </flux:button>
+                                            <flux:menu>
+                                                <flux:menu.item icon="photo" :href="route('cms.admissions.pins.download', ['pin' => $pin, 'format' => 'jpeg'])">
+                                                    {{ __('Download JPEG (WhatsApp / Image)') }}
+                                                </flux:menu.item>
+                                                <flux:menu.item icon="document-arrow-down" :href="route('cms.admissions.pins.download', ['pin' => $pin, 'format' => 'pdf'])">
+                                                    {{ __('Download PDF (Card)') }}
+                                                </flux:menu.item>
+                                            </flux:menu>
+                                        </flux:dropdown>
+                                    @endif
+
+                                    @if($canVoid && $pin->status === \App\Models\AdmissionPin::STATUS_ACTIVE)
+                                        <flux:button size="xs" variant="ghost" color="red" wire:click="openVoidPinModal({{ $pin->id }})">
+                                            {{ __('Void') }}
+                                        </flux:button>
+                                    @endif
+
+                                    @if(! $canPrint && ! ($canVoid && $pin->status === \App\Models\AdmissionPin::STATUS_ACTIVE))
+                                        <span class="text-xs text-zinc-400">—</span>
+                                    @endif
+                                </div>
                             </flux:table.cell>
                         </flux:table.row>
                     @empty
                         <flux:table.row>
-                            <flux:table.cell colspan="6" class="py-10 text-center text-zinc-500">
+                            <flux:table.cell colspan="5" class="py-10 text-center text-zinc-500">
                                 {{ __('No admission PINs match your filters.') }}
                             </flux:table.cell>
                         </flux:table.row>

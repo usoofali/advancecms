@@ -13,6 +13,8 @@ use App\Notifications\AdmissionDecisionNotification;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 class AdmissionService
 {
@@ -520,6 +522,7 @@ class AdmissionService
                 $lastName = $nameParts[1] ?? '';
 
                 $credentials = $applicant->credential;
+                $photoPath = $this->persistApplicantPhotoForStudent($applicant);
 
                 // Create the student profile
                 $student = Student::create([
@@ -530,6 +533,7 @@ class AdmissionService
                     'last_name' => $lastName,
                     'email' => strtolower(trim((string) $applicant->email)),
                     'phone' => $applicant->phone,
+                    'photo_path' => $photoPath,
                     'admission_year' => $applicant->applicationForm->academicSession->name ? (int) explode('/', $applicant->applicationForm->academicSession->name)[0] : date('Y'),
                     'entry_level' => $applicant->applicationForm->category === 'retrainee' ? 200 : 100,
                     'status' => 'active',
@@ -560,6 +564,38 @@ class AdmissionService
         } catch (\Exception $e) {
             Log::error("Failed to enroll applicant {$applicant->application_number}: ".$e->getMessage());
             throw $e;
+        }
+    }
+
+    /**
+     * Decode an applicant's Base64 data URI photo and store it on the public disk for the enrolled Student.
+     */
+    private function persistApplicantPhotoForStudent(Applicant $applicant): ?string
+    {
+        if (! is_string($applicant->photo) || $applicant->photo === '') {
+            return null;
+        }
+
+        if (preg_match('/^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+\/=\r\n]+)$/', trim($applicant->photo), $matches) !== 1) {
+            return null;
+        }
+
+        $bytes = base64_decode($matches[2], true);
+        if ($bytes === false || $bytes === '') {
+            return null;
+        }
+
+        $extension = $matches[1] === 'jpeg' ? 'jpg' : $matches[1];
+        $path = 'students/photos/applicant-'.$applicant->id.'-'.Str::lower(Str::random(10)).'.'.$extension;
+
+        try {
+            Storage::disk('public')->put($path, $bytes);
+
+            return $path;
+        } catch (\Throwable $e) {
+            Log::warning("Failed to transfer applicant photo for {$applicant->application_number}: ".$e->getMessage());
+
+            return null;
         }
     }
 

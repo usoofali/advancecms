@@ -13,17 +13,30 @@
                     @if ($activeSession)
                         <flux:badge color="emerald" size="sm" icon="calendar">{{ $activeSession->name }}</flux:badge>
                     @endif
+                    <span class="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                        {{ $today_date }}
+                    </span>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-zinc-900 dark:text-white sm:text-2xl">
-                    {{ $staff?->full_name ?? $user->name }}
+                    {{ $greeting }}, {{ $staff?->full_name ?? $user->name }}
                 </h1>
-                <p class="text-sm text-zinc-600 dark:text-zinc-400">
-                    @if ($staff?->staff_number)
-                        <span class="font-medium text-zinc-800 dark:text-zinc-200">{{ $staff->staff_number }}</span>
-                        <span class="mx-1.5 text-zinc-400">&bull;</span>
-                    @endif
-                    {{ $department_names }}
-                </p>
+                @php
+                    $metaParts = array_values(array_filter([
+                        $staff?->staff_number,
+                        $role_names,
+                        $department_names,
+                    ]));
+                @endphp
+                @if (! empty($metaParts))
+                    <p class="text-sm text-zinc-600 dark:text-zinc-400">
+                        @foreach ($metaParts as $index => $part)
+                            @if ($index > 0)
+                                <span class="mx-1.5 text-zinc-400">&bull;</span>
+                            @endif
+                            <span @class(['font-medium text-zinc-800 dark:text-zinc-200' => $index === 0 && $staff?->staff_number])>{{ $part }}</span>
+                        @endforeach
+                    </p>
+                @endif
             </div>
 
             <div class="flex flex-wrap items-center gap-2">

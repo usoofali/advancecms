@@ -815,6 +815,16 @@ new #[Title('Review Application')] #[Layout('layouts.app')] class extends Compon
             <flux:card>
                 <flux:heading size="lg" class="mb-4">{{ __('Personal Details') }}</flux:heading>
 
+                <div class="mb-5 flex justify-center sm:justify-start">
+                    <div class="size-24 rounded-2xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 overflow-hidden flex items-center justify-center">
+                        @if($applicant->photo)
+                            <img src="{{ $applicant->photo }}" alt="{{ $applicant->full_name }}" class="size-full object-cover" />
+                        @else
+                            <flux:icon.user class="size-10 text-zinc-400" />
+                        @endif
+                    </div>
+                </div>
+
                 <div class="space-y-4">
                     <div>
                         <div class="text-sm font-medium text-zinc-500">{{ __('Full Name') }}</div>

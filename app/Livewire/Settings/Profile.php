@@ -3,8 +3,10 @@
 namespace App\Livewire\Settings;
 
 use App\Models\User;
+use App\Services\EmailUpdateService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -17,6 +19,20 @@ class Profile extends Component
     use WithFileUploads;
 
     public $photo;
+
+    public string $croppedPhotoDataUri = '';
+
+    public string $new_email = '';
+
+    public string $new_email_confirmation = '';
+
+    public string $email_change_password = '';
+
+    public ?string $verified_available_email = null;
+
+    public ?string $email_check_message = null;
+
+    public bool $email_check_passed = false;
 
     public string $signature_data = '';
 
@@ -124,6 +140,102 @@ class Profile extends Component
     }
 
     /**
+     * Reset email availability verification whenever the user modifies the new email input.
+     */
+    public function updatedNewEmail(): void
+    {
+        $this->verified_available_email = null;
+        $this->email_check_message = null;
+        $this->email_check_passed = false;
+        $this->resetErrorBag('new_email');
+    }
+
+    /**
+     * Reset the change-email modal state.
+     */
+    public function resetEmailChangeForm(): void
+    {
+        $this->reset([
+            'new_email',
+            'new_email_confirmation',
+            'email_change_password',
+            'verified_available_email',
+            'email_check_message',
+            'email_check_passed',
+        ]);
+        $this->resetErrorBag(['new_email', 'new_email_confirmation', 'email_change_password']);
+    }
+
+    /**
+     * Validate format and verify system-wide availability for the requested new email.
+     */
+    public function checkEmailAvailability(EmailUpdateService $emailUpdateService): void
+    {
+        $this->verified_available_email = null;
+        $this->email_check_message = null;
+        $this->email_check_passed = false;
+
+        $this->new_email = $emailUpdateService->normalize($this->new_email);
+
+        $this->validate([
+            'new_email' => ['required', 'string', 'email:rfc,filter', 'max:255'],
+        ], [
+            'new_email.required' => __('Please enter a new email address.'),
+            'new_email.email' => __('Please enter a valid email address.'),
+        ]);
+
+        $result = $emailUpdateService->checkAvailability($this->user, $this->new_email);
+
+        if (! $result['available']) {
+            $this->email_check_passed = false;
+            $this->email_check_message = $result['message'];
+            $this->addError('new_email', $result['message']);
+
+            return;
+        }
+
+        $this->email_check_passed = true;
+        $this->verified_available_email = $this->new_email;
+        $this->email_check_message = $result['message'];
+        $this->resetErrorBag('new_email');
+    }
+
+    /**
+     * Atomically update the authenticated user's email address across all linked records.
+     */
+    public function updateEmail(EmailUpdateService $emailUpdateService): void
+    {
+        $this->new_email = $emailUpdateService->normalize($this->new_email);
+        $this->new_email_confirmation = $emailUpdateService->normalize($this->new_email_confirmation);
+
+        $this->validate([
+            'new_email' => ['required', 'string', 'email:rfc,filter', 'max:255', 'confirmed'],
+            'email_change_password' => ['required', 'string', 'current_password'],
+        ], [
+            'new_email.required' => __('Please enter a new email address.'),
+            'new_email.email' => __('Please enter a valid email address.'),
+            'new_email.confirmed' => __('The email address confirmation does not match.'),
+            'email_change_password.required' => __('Please enter your current password to confirm this change.'),
+            'email_change_password.current_password' => __('The password you entered is incorrect.'),
+        ]);
+
+        if ($this->verified_available_email !== $this->new_email) {
+            $this->email_check_passed = false;
+            $this->addError('new_email', __('Please check email availability first before updating.'));
+
+            return;
+        }
+
+        $emailUpdateService->updateEmail($this->user, $this->new_email);
+
+        $this->resetEmailChangeForm();
+        unset($this->user, $this->profile);
+
+        $this->js('$flux.modal("change-email-modal").close();');
+        $this->dispatch('email-updated');
+    }
+
+    /**
      * Validate the uploaded profile photo immediately when selected.
      */
     public function updatedPhoto(): void
@@ -162,6 +274,34 @@ class Profile extends Component
 
         $rules = [
             'photo' => ['nullable', 'image', 'max:500'],
+            'croppedPhotoDataUri' => ['nullable', 'string', function ($attribute, $value, $fail): void {
+                if (empty($value)) {
+                    return;
+                }
+
+                if (! preg_match('/^data:image\/(jpeg|jpg|png|webp);base64,(.+)$/is', $value, $matches)) {
+                    $fail(__('Please select a valid image.'));
+
+                    return;
+                }
+
+                $binary = base64_decode($matches[2], true);
+                if ($binary === false || strlen($binary) === 0) {
+                    $fail(__('Could not process this photo. Please try cropping it again.'));
+
+                    return;
+                }
+
+                if (strlen($binary) > 512000) {
+                    $fail(__('This photo is too large. Please choose a smaller image.'));
+
+                    return;
+                }
+
+                if (@getimagesizefromstring($binary) === false) {
+                    $fail(__('Please select a valid image.'));
+                }
+            }],
             'phone' => ['required', 'string', 'max:20'],
             'gender' => ['nullable', 'string', 'in:male,female'],
             'date_of_birth' => ['nullable', 'date', 'before:today'],
@@ -231,8 +371,19 @@ class Profile extends Component
 
         $this->validate($rules, $this->photoValidationMessages());
 
+        $existingPhotoPath = $this->profile?->photo_path;
         $photoPath = null;
-        if ($this->photo) {
+
+        if (! empty($this->croppedPhotoDataUri) && preg_match('/^data:image\/(jpeg|jpg|png|webp);base64,(.+)$/is', $this->croppedPhotoDataUri, $matches)) {
+            $extension = strtolower($matches[1]) === 'jpeg' ? 'jpg' : strtolower($matches[1]);
+            $binary = base64_decode($matches[2], true);
+
+            if ($binary !== false) {
+                $fileName = 'profiles/'.Str::uuid().'.'.$extension;
+                Storage::disk('public')->put($fileName, $binary);
+                $photoPath = $fileName;
+            }
+        } elseif ($this->photo) {
             $photoPath = $this->photo->store('profiles', 'public');
         }
 
@@ -305,6 +456,13 @@ class Profile extends Component
 
             $user->staff->update($data);
         }
+
+        if ($photoPath && $existingPhotoPath && $existingPhotoPath !== $photoPath) {
+            Storage::disk('public')->delete($existingPhotoPath);
+        }
+
+        $this->reset(['photo', 'croppedPhotoDataUri']);
+        unset($this->profile);
 
         $this->dispatch('profile-updated');
     }

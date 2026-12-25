@@ -77,9 +77,6 @@ class StaffDashboard extends Component
 
         // Dept stats if HOD
         $deptIds = $hodDepts->pluck('id');
-        if ($deptIds->isEmpty() && $staff?->department_id) {
-            $deptIds = collect([$staff->department_id]);
-        }
 
         $totalDeptStudents = $deptIds->isNotEmpty()
             ? Student::whereHas('program', fn ($q) => $q->whereIn('department_id', $deptIds))->count()
@@ -153,11 +150,25 @@ class StaffDashboard extends Component
                 ->count()
             : 0;
 
+        $hour = now()->hour;
+        $greeting = match (true) {
+            $hour < 12 => __('Good morning'),
+            $hour < 17 => __('Good afternoon'),
+            default => __('Good evening'),
+        };
+
+        $roleNames = $staff?->role?->role_name
+            ?: $user->roles()->pluck('role_name')->implode(', ')
+            ?: null;
+
         $stats = [
             'user' => $user,
             'staff' => $staff,
             'is_hod' => $isHod,
-            'department_names' => $hodDepts->pluck('name')->implode(', ') ?: ($staff?->department?->name ?? __('Unassigned')),
+            'greeting' => $greeting,
+            'today_date' => now()->format('l, j F Y'),
+            'role_names' => $roleNames,
+            'department_names' => $hodDepts->pluck('name')->implode(', ') ?: null,
             'activeSession' => $activeSession,
             'show_teaching_kpis' => $showTeachingKpis,
             'show_academic_dept_kpis' => $showAcademicDeptKpis,

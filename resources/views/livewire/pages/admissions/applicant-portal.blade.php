@@ -18,7 +18,11 @@
         <div class="bg-white/95 dark:bg-zinc-900/90 backdrop-blur-md border border-zinc-200/80 dark:border-zinc-800 rounded-2xl shadow-sm p-5 sm:p-6">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div class="flex items-start sm:items-center gap-3.5 min-w-0">
-                    @if($institution?->logo_url)
+                    @if($applicant->photo)
+                        <div class="size-12 sm:size-14 rounded-xl bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 overflow-hidden shrink-0">
+                            <img src="{{ $applicant->photo }}" alt="{{ $applicant->full_name }}" class="size-full object-cover" />
+                        </div>
+                    @elseif($institution?->logo_url)
                         <div class="size-12 sm:size-14 rounded-xl bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 p-1.5 flex items-center justify-center shrink-0">
                             <img src="{{ $institution->logo_url }}" alt="{{ $institution->name }}" class="max-w-full max-h-full object-contain rounded" />
                         </div>
@@ -317,6 +321,270 @@
                                     $examTypes = ['NECO', 'WAEC', 'NABTEB', 'NBAIS'];
                                     $validGrades = ['A', 'A1', 'B2', 'B3', 'C4', 'C5', 'C6', 'D7', 'E8', 'F9'];
                                 @endphp
+
+                                {{-- Passport Photograph (Mobile Camera + Interactive Cropper + < 50 KB Auto-Compression) --}}
+                                <div
+                                    wire:ignore.self
+                                    x-data="{
+                                        croppedDataUri: @js($applicant->photo ?? ''),
+                                        croppedSizeKb: null,
+                                        isCropping: false,
+                                        cropError: '',
+                                        imgEl: null,
+                                        viewport: 260,
+                                        zoom: 1,
+                                        minZoom: 1,
+                                        rotation: 0,
+                                        offsetX: 0,
+                                        offsetY: 0,
+                                        dragging: false,
+                                        dragStartX: 0,
+                                        dragStartY: 0,
+                                        startOffsetX: 0,
+                                        startOffsetY: 0,
+
+                                        handleFile(event) {
+                                            const file = event.target.files?.[0];
+                                            event.target.value = '';
+                                            if (!file) return;
+                                            if (!file.type.startsWith('image/')) {
+                                                this.cropError = 'Please select a valid image file (JPG, PNG, or WEBP).';
+                                                return;
+                                            }
+                                            this.cropError = '';
+                                            const reader = new FileReader();
+                                            reader.onload = (e) => {
+                                                const img = new Image();
+                                                img.onload = () => {
+                                                    this.imgEl = img;
+                                                    this.rotation = 0;
+                                                    this.offsetX = 0;
+                                                    this.offsetY = 0;
+                                                    this.minZoom = Math.max(this.viewport / img.naturalWidth, this.viewport / img.naturalHeight);
+                                                    this.zoom = this.minZoom;
+                                                    this.isCropping = true;
+                                                    this.$nextTick(() => this.drawPreview());
+                                                };
+                                                img.onerror = () => {
+                                                    this.cropError = 'Could not load this image. Please try another photo.';
+                                                };
+                                                img.src = e.target.result;
+                                            };
+                                            reader.readAsDataURL(file);
+                                        },
+
+                                        rotate90() {
+                                            this.rotation = (this.rotation + 90) % 360;
+                                            this.offsetX = 0;
+                                            this.offsetY = 0;
+                                            if (this.imgEl) {
+                                                const swapped = this.rotation % 180 !== 0;
+                                                const w = swapped ? this.imgEl.naturalHeight : this.imgEl.naturalWidth;
+                                                const h = swapped ? this.imgEl.naturalWidth : this.imgEl.naturalHeight;
+                                                this.minZoom = Math.max(this.viewport / w, this.viewport / h);
+                                                if (this.zoom < this.minZoom) this.zoom = this.minZoom;
+                                            }
+                                            this.drawPreview();
+                                        },
+
+                                        startDrag(e) {
+                                            this.dragging = true;
+                                            this.dragStartX = e.clientX;
+                                            this.dragStartY = e.clientY;
+                                            this.startOffsetX = this.offsetX;
+                                            this.startOffsetY = this.offsetY;
+                                            e.target.setPointerCapture?.(e.pointerId);
+                                        },
+
+                                        onDrag(e) {
+                                            if (!this.dragging) return;
+                                            this.offsetX = this.startOffsetX + (e.clientX - this.dragStartX);
+                                            this.offsetY = this.startOffsetY + (e.clientY - this.dragStartY);
+                                            this.drawPreview();
+                                        },
+
+                                        endDrag() {
+                                            this.dragging = false;
+                                        },
+
+                                        drawToCanvas(canvas, outputSize) {
+                                            if (!this.imgEl) return;
+                                            const ctx = canvas.getContext('2d');
+                                            const ratio = outputSize / this.viewport;
+                                            canvas.width = outputSize;
+                                            canvas.height = outputSize;
+
+                                            ctx.fillStyle = '#ffffff';
+                                            ctx.fillRect(0, 0, outputSize, outputSize);
+
+                                            ctx.save();
+                                            ctx.translate((outputSize / 2) + (this.offsetX * ratio), (outputSize / 2) + (this.offsetY * ratio));
+                                            ctx.rotate((this.rotation * Math.PI) / 180);
+                                            const drawW = this.imgEl.naturalWidth * this.zoom * ratio;
+                                            const drawH = this.imgEl.naturalHeight * this.zoom * ratio;
+                                            ctx.drawImage(this.imgEl, -drawW / 2, -drawH / 2, drawW, drawH);
+                                            ctx.restore();
+                                        },
+
+                                        drawPreview() {
+                                            if (!this.$refs.cropCanvas || !this.imgEl) return;
+                                            this.drawToCanvas(this.$refs.cropCanvas, this.viewport);
+                                        },
+
+                                        applyCrop() {
+                                            if (!this.imgEl) return;
+                                            const offscreen = document.createElement('canvas');
+                                            const maxBytes = 50000;
+                                            let dataUrl = '';
+                                            let byteSize = Infinity;
+
+                                            for (const dim of [320, 260, 220]) {
+                                                this.drawToCanvas(offscreen, dim);
+                                                for (const q of [0.85, 0.75, 0.65, 0.55, 0.45, 0.35, 0.28]) {
+                                                    dataUrl = offscreen.toDataURL('image/jpeg', q);
+                                                    const base64Part = dataUrl.split(',')[1] || '';
+                                                    byteSize = Math.floor((base64Part.length * 3) / 4);
+                                                    if (byteSize < maxBytes) break;
+                                                }
+                                                if (byteSize < maxBytes) break;
+                                            }
+
+                                            if (byteSize >= 51200) {
+                                                this.cropError = 'Could not compress photo below 50 KB. Please choose a simpler background.';
+                                                return;
+                                            }
+
+                                            this.croppedDataUri = dataUrl;
+                                            this.croppedSizeKb = (byteSize / 1024).toFixed(1);
+                                            this.isCropping = false;
+                                            this.cropError = '';
+                                            $wire.set('photoDataUri', dataUrl);
+                                        },
+
+                                        cancelCrop() {
+                                            this.isCropping = false;
+                                            this.cropError = '';
+                                        },
+
+                                        clearPhoto() {
+                                            this.croppedDataUri = '';
+                                            this.croppedSizeKb = null;
+                                            this.cropError = '';
+                                            $wire.set('photoDataUri', '');
+                                        }
+                                    }"
+                                    class="rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-800/40 p-4 sm:p-5 space-y-4"
+                                >
+                                    <div class="flex flex-col sm:flex-row sm:items-center gap-4">
+                                        <div class="size-24 sm:size-28 rounded-2xl bg-white dark:bg-zinc-900 border-2 border-dashed border-zinc-300 dark:border-zinc-700 overflow-hidden flex items-center justify-center shrink-0 mx-auto sm:mx-0">
+                                            <template x-if="croppedDataUri">
+                                                <img :src="croppedDataUri" alt="{{ __('Applicant Passport Photo') }}" class="size-full object-cover" />
+                                            </template>
+                                            <template x-if="!croppedDataUri">
+                                                <flux:icon.camera class="size-8 text-zinc-400" />
+                                            </template>
+                                        </div>
+
+                                        <div class="flex-1 space-y-2.5 text-center sm:text-left min-w-0">
+                                            <div>
+                                                <div class="text-sm font-semibold text-zinc-900 dark:text-white">
+                                                    {{ __('Passport Photograph') }} <span class="text-red-500">*</span>
+                                                </div>
+                                                <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                                                    {{ __('Required. Snap with your phone camera or upload a photo—the cropper automatically sizes it below 50 KB.') }}
+                                                </p>
+                                            </div>
+
+                                            <div class="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                                                <label class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-accent text-accent-foreground hover:opacity-90 transition cursor-pointer">
+                                                    <flux:icon.camera class="size-4" />
+                                                    <span>{{ __('Take Photo (Camera)') }}</span>
+                                                    <input type="file" accept="image/*" capture="user" class="sr-only" @change="handleFile($event)" />
+                                                </label>
+
+                                                <label class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-600 text-zinc-700 dark:text-zinc-200 hover:border-accent transition cursor-pointer">
+                                                    <flux:icon.arrow-up-tray class="size-4" />
+                                                    <span>{{ __('Upload Photo') }}</span>
+                                                    <input type="file" accept="image/*" class="sr-only" @change="handleFile($event)" />
+                                                </label>
+
+                                                <button
+                                                    type="button"
+                                                    x-show="croppedDataUri"
+                                                    x-cloak
+                                                    @click="clearPhoto()"
+                                                    class="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 transition"
+                                                >
+                                                    {{ __('Remove') }}
+                                                </button>
+                                            </div>
+
+                                            <div x-show="croppedSizeKb" x-cloak class="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                                                <flux:icon.check-circle class="size-4" />
+                                                <span>{{ __('Passport photo ready') }} (<span x-text="croppedSizeKb"></span> KB)</span>
+                                            </div>
+
+                                            <p x-show="cropError" x-cloak x-text="cropError" class="text-xs text-red-600 dark:text-red-400 font-medium"></p>
+                                            <flux:error name="photoDataUri" />
+                                            <flux:error name="photo" />
+                                        </div>
+                                    </div>
+
+                                    {{-- Interactive Cropper Panel --}}
+                                    <div x-show="isCropping" x-cloak class="pt-4 border-t border-zinc-200 dark:border-zinc-700 space-y-4">
+                                        <div class="flex flex-col items-center gap-3">
+                                            <p class="text-xs font-medium text-zinc-600 dark:text-zinc-300 text-center">
+                                                {{ __('Drag to position your face inside the frame, zoom, or rotate, then tap "Crop & Use Photo".') }}
+                                            </p>
+
+                                            <div class="relative rounded-2xl overflow-hidden border-2 border-accent shadow-md bg-zinc-900 select-none touch-none" style="width: 260px; height: 260px;">
+                                                <canvas
+                                                    x-ref="cropCanvas"
+                                                    width="260"
+                                                    height="260"
+                                                    class="block w-full h-full cursor-grab active:cursor-grabbing touch-none"
+                                                    @pointerdown="startDrag($event)"
+                                                    @pointermove="onDrag($event)"
+                                                    @pointerup="endDrag()"
+                                                    @pointercancel="endDrag()"
+                                                ></canvas>
+                                                {{-- Subtle passport framing guide --}}
+                                                <div class="pointer-events-none absolute inset-0 border border-white/40">
+                                                    <div class="absolute inset-5 rounded-full border-2 border-dashed border-white/60"></div>
+                                                </div>
+                                            </div>
+
+                                            <div class="w-full max-w-xs flex items-center gap-3">
+                                                <span class="text-xs text-zinc-500 shrink-0">{{ __('Zoom') }}</span>
+                                                <input
+                                                    type="range"
+                                                    :min="minZoom"
+                                                    :max="minZoom * 3"
+                                                    step="0.01"
+                                                    x-model.number="zoom"
+                                                    @input="drawPreview()"
+                                                    class="flex-1 accent-amber-500"
+                                                />
+                                                <button
+                                                    type="button"
+                                                    @click="rotate90()"
+                                                    class="px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 hover:border-accent shrink-0"
+                                                >
+                                                    {{ __('Rotate 90°') }}
+                                                </button>
+                                            </div>
+
+                                            <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
+                                                <flux:button type="button" variant="ghost" size="sm" @click="cancelCrop()">
+                                                    {{ __('Cancel') }}
+                                                </flux:button>
+                                                <flux:button type="button" variant="primary" size="sm" icon="check" @click="applyCrop()">
+                                                    {{ __('Crop & Use Photo') }}
+                                                </flux:button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
 
                                 <flux:field>
                                     <flux:label>{{ __('First Sitting') }}</flux:label>

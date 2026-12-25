@@ -221,6 +221,10 @@ class ApplicantPortal extends Component
 
     public $retrainee_document;
 
+    public string $photoDataUri = '';
+
+    public $photo;
+
     public function submitCredentials()
     {
         if (! $this->applicant->institution->isAdmissionActive()) {
@@ -235,7 +239,55 @@ class ApplicantPortal extends Component
         $examTypes = ['NECO', 'WAEC', 'NABTEB', 'NBAIS'];
         $validGrades = ['A', 'A1', 'B2', 'B3', 'C4', 'C5', 'C6', 'D7', 'E8', 'F9'];
 
+        $hasExistingPhoto = ! empty($this->applicant->photo);
+        $hasDataUri = trim($this->photoDataUri) !== '';
+        $hasUploadedPhoto = $this->photo !== null;
+
         $rules = [
+            'photoDataUri' => [
+                (! $hasExistingPhoto && ! $hasUploadedPhoto) ? 'required' : 'nullable',
+                'string',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (! is_string($value) || trim($value) === '') {
+                        return;
+                    }
+
+                    if (preg_match('/^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+\/=\r\n]+)$/', trim($value), $matches) !== 1) {
+                        $fail(__('The passport photo must be a valid JPG, PNG, or WEBP image.'));
+
+                        return;
+                    }
+
+                    $decoded = base64_decode($matches[2], true);
+                    if ($decoded === false || $decoded === '') {
+                        $fail(__('The passport photo data is invalid. Please re-capture or re-upload your photo.'));
+
+                        return;
+                    }
+
+                    if (strlen($decoded) >= 51200) {
+                        $fail(__('The passport photo must be less than 50 KB.'));
+
+                        return;
+                    }
+
+                    $imageInfo = @getimagesizefromstring($decoded);
+                    if ($imageInfo === false || ! in_array($imageInfo[2] ?? 0, [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP], true)) {
+                        $fail(__('The uploaded file is not a valid image.'));
+                    }
+                },
+            ],
+            'photo' => [
+                'nullable',
+                'image',
+                'mimes:jpg,jpeg,png,webp',
+                'max:50',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if ($value && method_exists($value, 'getSize') && $value->getSize() >= 51200) {
+                        $fail(__('The passport photo must be less than 50 KB.'));
+                    }
+                },
+            ],
             'sitting_1_exam_type' => ['required', 'string', 'in:'.implode(',', $examTypes)],
             'sitting_1_exam_number' => ['required', 'string', function ($attribute, $value, $fail) {
                 if (! $this->sitting_1_exam_type) {
@@ -277,7 +329,19 @@ class ApplicantPortal extends Component
             ],
         ];
 
-        $this->validate($rules);
+        $this->validate($rules, [
+            'photoDataUri.required' => __('A passport photograph (less than 50 KB) is required.'),
+        ]);
+
+        // Resolve Base64 photo data URI to store in applicants.photo
+        $resolvedPhoto = $this->applicant->photo;
+        if ($hasDataUri) {
+            $resolvedPhoto = trim($this->photoDataUri);
+        } elseif ($hasUploadedPhoto) {
+            $mime = $this->photo->getMimeType() ?: 'image/jpeg';
+            $rawBytes = (string) file_get_contents($this->photo->getRealPath());
+            $resolvedPhoto = 'data:'.$mime.';base64,'.base64_encode($rawBytes);
+        }
 
         // Upload documents
         $primaryPath = $this->primary_document->store('credentials', 'public');
@@ -305,8 +369,14 @@ class ApplicantPortal extends Component
             ]
         );
 
-        // Update applicant status
-        $this->applicant->update(['admission_status' => 'under_review']);
+        // Update applicant status & Base64 passport photo
+        $this->applicant->update([
+            'photo' => $resolvedPhoto,
+            'admission_status' => 'under_review',
+        ]);
+        $this->applicant->refresh();
+        $this->photoDataUri = '';
+        $this->photo = null;
 
         $this->dispatch('notify', [
             'type' => 'success',

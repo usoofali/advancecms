@@ -211,8 +211,19 @@ new #[Title('Manage Applications')] #[Layout('layouts.app')] class extends Compo
                     @forelse ($applicants as $applicant)
                         <flux:table.row :key="$applicant->id">
                             <flux:table.cell>
-                                <div class="font-medium text-zinc-900 dark:text-zinc-100">{{ $applicant->full_name }}</div>
-                                <div class="text-xs text-zinc-500">{{ $applicant->email }}</div>
+                                <div class="flex items-center gap-3">
+                                    <div class="size-9 rounded-lg bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 overflow-hidden flex items-center justify-center shrink-0">
+                                        @if($applicant->photo)
+                                            <img src="{{ $applicant->photo }}" alt="{{ $applicant->full_name }}" class="size-full object-cover" />
+                                        @else
+                                            <flux:icon.user class="size-4 text-zinc-400" />
+                                        @endif
+                                    </div>
+                                    <div class="min-w-0">
+                                        <div class="font-medium text-zinc-900 dark:text-zinc-100">{{ $applicant->full_name }}</div>
+                                        <div class="text-xs text-zinc-500">{{ $applicant->email }}</div>
+                                    </div>
+                                </div>
                             </flux:table.cell>
                             <flux:table.cell>
                                 <span class="font-mono text-sm">{{ $applicant->application_number }}</span>

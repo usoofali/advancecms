@@ -15,6 +15,7 @@ use App\Models\Program;
 use App\Models\Receipt;
 use App\Models\User;
 use App\Services\AdmissionPinService;
+use App\Services\AdmissionService;
 use App\Services\PaystackService;
 use Database\Seeders\RbacSeeder;
 use Illuminate\Http\UploadedFile;
@@ -28,6 +29,19 @@ beforeEach(function (): void {
     $this->seed(RbacSeeder::class);
     Notification::fake();
 });
+
+function makeTinyJpegDataUri(): string
+{
+    $img = imagecreatetruecolor(32, 32);
+    $bg = imagecolorallocate($img, 20, 90, 160);
+    imagefilledrectangle($img, 0, 0, 31, 31, $bg);
+    ob_start();
+    imagejpeg($img, null, 75);
+    $bytes = (string) ob_get_clean();
+    imagedestroy($img);
+
+    return 'data:image/jpeg;base64,'.base64_encode($bytes);
+}
 
 function createPinFixtures(): array
 {
@@ -214,6 +228,7 @@ it('allows a guest applicant on /apply to bypass Paystack with a general admissi
     // Portal immediately unlocks O-Level credential submission
     Livewire::test(ApplicantPortal::class, ['application_number' => $applicant->application_number])
         ->assertSee('Submit Application for Review')
+        ->set('photoDataUri', makeTinyJpegDataUri())
         ->set('sitting_1_exam_type', 'WAEC')
         ->set('sitting_1_exam_number', '1234567890')
         ->set('sitting_1_exam_year', '2024')
@@ -458,4 +473,104 @@ it('downloads an individual admission PIN card as JPEG and PDF with RBAC and ins
     Livewire::test('pages::cms.admissions.pin-index')
         ->assertSee('Download JPEG')
         ->assertSee('Download PDF');
+});
+
+it('requires a <50KB Base64 passport photo with mobile camera cropper, displays it in admissions, and transfers it on enrollment', function (): void {
+    Storage::fake('public');
+    $data = createPinFixtures();
+
+    $applicant = Applicant::create([
+        'application_number' => 'APP-2026-PHO001',
+        'full_name' => 'Fatima Photo',
+        'email' => 'fatima.photo@example.com',
+        'phone' => '08088776655',
+        'institution_id' => $data['institution']->id,
+        'program_id' => $data['program']->id,
+        'application_form_id' => $data['form']->id,
+        'payment_status' => 'paid',
+        'admission_status' => 'pending',
+    ]);
+
+    // 1. Mobile camera capture + interactive cropper rendered, and missing photo rejected
+    Livewire::test(ApplicantPortal::class, ['application_number' => $applicant->application_number])
+        ->assertSee('capture="user"', false)
+        ->assertSee('Take Photo (Camera)')
+        ->assertSee('Crop & Use Photo')
+        ->set('sitting_1_exam_type', 'WAEC')
+        ->set('sitting_1_exam_number', '1234567890')
+        ->set('sitting_1_exam_year', '2024')
+        ->set('subject_english', 'B2')
+        ->set('subject_mathematics', 'B3')
+        ->set('subject_biology', 'C4')
+        ->set('subject_chemistry', 'C5')
+        ->set('subject_physics', 'C6')
+        ->set('primary_document', UploadedFile::fake()->create('waec.pdf', 100, 'application/pdf'))
+        ->call('submitCredentials')
+        ->assertHasErrors(['photoDataUri']);
+
+    // 2. Oversized (>= 50 KB) Base64 photo rejected
+    $oversized = 'data:image/jpeg;base64,'.base64_encode(str_repeat('A', 52000));
+    Livewire::test(ApplicantPortal::class, ['application_number' => $applicant->application_number])
+        ->set('photoDataUri', $oversized)
+        ->set('sitting_1_exam_type', 'WAEC')
+        ->set('sitting_1_exam_number', '1234567890')
+        ->set('sitting_1_exam_year', '2024')
+        ->set('subject_english', 'B2')
+        ->set('subject_mathematics', 'B3')
+        ->set('subject_biology', 'C4')
+        ->set('subject_chemistry', 'C5')
+        ->set('subject_physics', 'C6')
+        ->set('primary_document', UploadedFile::fake()->create('waec.pdf', 100, 'application/pdf'))
+        ->call('submitCredentials')
+        ->assertHasErrors(['photoDataUri']);
+
+    // 3. Invalid non-image Base64 rejected
+    Livewire::test(ApplicantPortal::class, ['application_number' => $applicant->application_number])
+        ->set('photoDataUri', 'data:image/jpeg;base64,'.base64_encode('not-an-image'))
+        ->set('sitting_1_exam_type', 'WAEC')
+        ->set('sitting_1_exam_number', '1234567890')
+        ->set('sitting_1_exam_year', '2024')
+        ->set('subject_english', 'B2')
+        ->set('subject_mathematics', 'B3')
+        ->set('subject_biology', 'C4')
+        ->set('subject_chemistry', 'C5')
+        ->set('subject_physics', 'C6')
+        ->set('primary_document', UploadedFile::fake()->create('waec.pdf', 100, 'application/pdf'))
+        ->call('submitCredentials')
+        ->assertHasErrors(['photoDataUri']);
+
+    // 4. Valid < 50 KB Base64 JPEG saves to DB, renders in admissions, and transfers to Student on enrollment
+    $validDataUri = makeTinyJpegDataUri();
+    Livewire::test(ApplicantPortal::class, ['application_number' => $applicant->application_number])
+        ->set('photoDataUri', $validDataUri)
+        ->set('sitting_1_exam_type', 'WAEC')
+        ->set('sitting_1_exam_number', '1234567890')
+        ->set('sitting_1_exam_year', '2024')
+        ->set('subject_english', 'B2')
+        ->set('subject_mathematics', 'B3')
+        ->set('subject_biology', 'C4')
+        ->set('subject_chemistry', 'C5')
+        ->set('subject_physics', 'C6')
+        ->set('primary_document', UploadedFile::fake()->create('waec.pdf', 100, 'application/pdf'))
+        ->call('submitCredentials')
+        ->assertHasNoErrors();
+
+    $applicant->refresh();
+    expect($applicant->photo)->toBe($validDataUri)
+        ->and($applicant->admission_status)->toBe('under_review');
+
+    $this->actingAs($data['officer']);
+
+    Livewire::test('pages::cms.admissions.application-show', ['applicant' => $applicant])
+        ->assertSee($validDataUri, false);
+
+    Livewire::test('pages::cms.admissions.application-index')
+        ->assertSee($validDataUri, false);
+
+    $admissionService = app(AdmissionService::class);
+    $admissionService->admit($applicant);
+    $student = $admissionService->enrollApplicant($applicant->fresh());
+
+    expect($student->photo_path)->not->toBeNull()
+        ->and(Storage::disk('public')->exists($student->photo_path))->toBeTrue();
 });

@@ -17,6 +17,7 @@ class Applicant extends Model
         'full_name',
         'email',
         'phone',
+        'photo',
         'institution_id',
         'program_id',
         'application_form_id',

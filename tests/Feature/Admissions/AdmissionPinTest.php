@@ -330,3 +330,71 @@ it('rejects used, voided, expired, wrong-institution, and wrong-form PINs and ke
 
     expect($validPin->fresh()->status)->toBe(AdmissionPin::STATUS_USED);
 });
+
+it('embeds per-PIN QR URL on printable cards and auto-prefills valid scanned PINs on /apply', function (): void {
+    $data = createPinFixtures();
+    $pinService = app(AdmissionPinService::class);
+
+    $batch = $pinService->generateBatch(
+        institution: $data['institution'],
+        quantity: 2,
+        title: 'QR Prefill Batch',
+        createdBy: $data['officer'],
+    );
+    [$validPin, $voidedPin] = $batch->pins()->orderBy('id')->get();
+    $pinService->voidPin($voidedPin, $data['officer'], 'Test void');
+
+    $expectedQrUrl = route('apply', [
+        'institution' => $data['institution']->id,
+        'mode' => 'pin',
+        'pin' => $validPin->formattedPin(),
+    ]);
+
+    // Printable sheet embeds the per-PIN URL inside each card's QR code
+    $this->actingAs($data['officer'])
+        ->get(route('cms.admissions.pins.print', $batch))
+        ->assertSuccessful()
+        ->assertSee(urlencode($expectedQrUrl), false);
+
+    // Scanning a valid QR code opens /apply in pin mode, verifies the PIN, and auto-fills the modal on selectForm()
+    auth()->logout();
+
+    $component = Livewire::withQueryParams([
+        'institution' => $data['institution']->id,
+        'mode' => 'pin',
+        'pin' => $validPin->formattedPin(),
+    ])->test(Apply::class)
+        ->assertSet('mode', 'pin')
+        ->assertSet('paymentOption', 'pin')
+        ->assertSet('prefilledPin', $validPin->formattedPin())
+        ->assertSet('scannedPinStatus', 'valid')
+        ->assertSee('detected from QR code')
+        ->call('selectForm', $data['form']->id, 'pin')
+        ->assertSet('admissionPin', $validPin->formattedPin())
+        ->set('program_id', $data['program']->id)
+        ->set('full_name', 'QR Applicant')
+        ->set('email', 'qr.applicant@example.com')
+        ->set('phone', '08099112233')
+        ->call('submit')
+        ->assertHasNoErrors();
+
+    $applicant = Applicant::where('email', 'qr.applicant@example.com')->first();
+    expect($applicant)->not->toBeNull()
+        ->and($validPin->fresh()->status)->toBe(AdmissionPin::STATUS_USED);
+    $component->assertRedirect(route('applicant.portal', ['application_number' => $applicant->application_number]));
+
+    // Scanning a voided or used PIN shows warning banner and does NOT prefill admissionPin
+    foreach ([$voidedPin->formattedPin(), $validPin->formattedPin(), 'NON-EXIST-PIN1'] as $badPin) {
+        Livewire::withQueryParams([
+            'institution' => $data['institution']->id,
+            'mode' => 'pin',
+            'pin' => $badPin,
+        ])->test(Apply::class)
+            ->assertSet('mode', 'pin')
+            ->assertSet('prefilledPin', '')
+            ->assertSet('admissionPin', '')
+            ->assertSet('scannedPinStatus', 'invalid')
+            ->call('selectForm', $data['form']->id, 'pin')
+            ->assertSet('admissionPin', '');
+    }
+});

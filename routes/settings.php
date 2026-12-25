@@ -36,4 +36,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::livewire('settings/website', 'pages::settings.⚡website')
         ->name('settings.website')
         ->middleware('can:system.manage');
+
+    Route::livewire('settings/mail-queue', 'pages::settings.⚡mail-queue')
+        ->name('settings.mail-queue')
+        ->middleware('can:system.manage');
 });

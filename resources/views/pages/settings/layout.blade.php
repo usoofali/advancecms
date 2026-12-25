@@ -22,6 +22,8 @@
             @can('system.manage')
                 <flux:navlist.item :href="route('settings.website')" wire:navigate icon="globe-alt">
                     {{ __('Website Settings') }}</flux:navlist.item>
+                <flux:navlist.item :href="route('settings.mail-queue')" wire:navigate icon="envelope">
+                    {{ __('Email Queue') }}</flux:navlist.item>
             @endcan
         </flux:navlist>
     </div>

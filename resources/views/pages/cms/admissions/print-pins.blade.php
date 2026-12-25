@@ -99,6 +99,11 @@ new #[Layout('layouts.guest')] #[Title('Print Admission PIN Cards')] class exten
                         'expired' => 'EXPIRED',
                         default => null,
                     };
+                    $pinQrUrl = route('apply', [
+                        'institution' => $batch->institution_id,
+                        'mode' => 'pin',
+                        'pin' => $pin->formattedPin(),
+                    ]);
                 @endphp
                 <div class="relative overflow-hidden bg-white border-2 border-dashed border-zinc-400 rounded-xl p-4 break-inside-avoid print:rounded-none print:border-zinc-500">
                     @if($watermark)
@@ -148,13 +153,13 @@ new #[Layout('layouts.guest')] #[Title('Print Admission PIN Cards')] class exten
                                 @endif
                                 <div>
                                     <strong class="text-zinc-800">{{ __('How to Apply:') }}</strong>
-                                    {{ __('Visit') }} <span class="font-mono break-all">{{ $applyUrl }}</span>, {{ __('choose "Use Admission PIN", select your program, and enter this PIN.') }}
+                                    {{ __('Scan the QR code to auto-fill this PIN, or visit') }} <span class="font-mono break-all">{{ $applyUrl }}</span> {{ __('and choose "Use Admission PIN".') }}
                                 </div>
                             </div>
                         </div>
 
                         <div class="shrink-0 flex flex-col items-center">
-                            <img src="https://api.qrserver.com/v1/create-qr-code/?size=90x90&data={{ urlencode($applyUrl) }}"
+                            <img src="https://api.qrserver.com/v1/create-qr-code/?size=100x100&data={{ urlencode($pinQrUrl) }}"
                                 alt="Apply QR" class="size-16 border border-zinc-200 p-0.5 bg-white">
                             <span class="text-[8px] font-semibold uppercase tracking-wider text-zinc-400 mt-0.5">{{ __('Scan to Apply') }}</span>
                         </div>

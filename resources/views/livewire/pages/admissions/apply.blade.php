@@ -141,6 +141,17 @@
 
                 @if(in_array($mode, ['apply', 'pin'], true))
                     <div class="space-y-6">
+                        @if($scannedPinNotice)
+                            <div class="rounded-xl border p-4 text-sm flex items-start gap-3 {{ $scannedPinStatus === 'valid' ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/70 text-emerald-900 dark:text-emerald-200' : 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/70 text-amber-900 dark:text-amber-200' }}">
+                                @if($scannedPinStatus === 'valid')
+                                    <flux:icon.check-circle class="size-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                                @else
+                                    <flux:icon.exclamation-triangle class="size-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                                @endif
+                                <div class="font-medium leading-relaxed">{{ $scannedPinNotice }}</div>
+                            </div>
+                        @endif
+
                         {{-- Multi-institution filter pills when multiple institutions have open forms --}}
                         @if($formInstitutions->count() > 1)
                             <div class="flex flex-wrap items-center justify-center gap-2">

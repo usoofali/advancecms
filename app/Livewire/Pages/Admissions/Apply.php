@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Pages\Admissions;
 
+use App\Models\AdmissionPin;
 use App\Models\Applicant;
 use App\Models\ApplicationForm;
 use App\Models\Institution;
@@ -45,6 +46,12 @@ class Apply extends Component
 
     public string $admissionPin = '';
 
+    public string $prefilledPin = '';
+
+    public ?string $scannedPinNotice = null;
+
+    public string $scannedPinStatus = '';
+
     /** Holds the just-created applicant so we can proceed to payment in step 2. */
     public ?Applicant $applicant = null;
 
@@ -57,9 +64,81 @@ class Apply extends Component
     /** Whether to show the email confirmation screen. */
     public bool $showConfirmation = false;
 
-    public function mount()
+    public function mount(): void
     {
-        //
+        $requestedMode = (string) request()->query('mode', '');
+        if (in_array($requestedMode, ['apply', 'pin', 'resume'], true)) {
+            $this->mode = $requestedMode;
+            $this->paymentOption = $requestedMode === 'pin' ? 'pin' : 'online';
+        }
+
+        $rawPin = request()->query('pin');
+        if (is_string($rawPin) && trim($rawPin) !== '') {
+            $this->mode = 'pin';
+            $this->paymentOption = 'pin';
+            $this->resolveScannedPin($rawPin);
+        }
+    }
+
+    protected function resolveScannedPin(string $rawPin): void
+    {
+        $normalized = AdmissionPin::normalizeCode($rawPin);
+        $pin = $normalized !== ''
+            ? AdmissionPin::query()->where('pin_code', $normalized)->first()
+            : null;
+
+        if (! $pin) {
+            $this->prefilledPin = '';
+            $this->admissionPin = '';
+            $this->scannedPinStatus = 'invalid';
+            $this->scannedPinNotice = __('The scanned admission PIN was not found. Please check your card or enter a valid PIN manually.');
+
+            return;
+        }
+
+        if ($pin->status === AdmissionPin::STATUS_USED || $pin->used_at !== null || $pin->applicant_id !== null) {
+            $this->prefilledPin = '';
+            $this->admissionPin = '';
+            $this->scannedPinStatus = 'invalid';
+            $this->scannedPinNotice = __('The scanned admission PIN has already been used and cannot be reused.');
+
+            return;
+        }
+
+        if ($pin->status === AdmissionPin::STATUS_VOIDED) {
+            $this->prefilledPin = '';
+            $this->admissionPin = '';
+            $this->scannedPinStatus = 'invalid';
+            $this->scannedPinNotice = __('The scanned admission PIN has been voided and is no longer valid.');
+
+            return;
+        }
+
+        if ($pin->isExpired()) {
+            $this->prefilledPin = '';
+            $this->admissionPin = '';
+            $this->scannedPinStatus = 'invalid';
+            $this->scannedPinNotice = __('The scanned admission PIN has expired.');
+
+            return;
+        }
+
+        if ($this->filterInstitution !== null && (int) $pin->institution_id !== (int) $this->filterInstitution) {
+            $this->prefilledPin = '';
+            $this->admissionPin = '';
+            $this->scannedPinStatus = 'invalid';
+            $this->scannedPinNotice = __('The scanned admission PIN does not belong to the selected institution.');
+
+            return;
+        }
+
+        $this->filterInstitution ??= (int) $pin->institution_id;
+        $this->prefilledPin = $pin->formattedPin();
+        $this->admissionPin = $this->prefilledPin;
+        $this->scannedPinStatus = 'valid';
+        $this->scannedPinNotice = __('Admission PIN :pin detected from QR code. Select an application form below to continue.', [
+            'pin' => $this->prefilledPin,
+        ]);
     }
 
     public function setMode(string $newMode)
@@ -122,7 +201,9 @@ class Apply extends Component
         $this->paymentOption = in_array($paymentOption, ['online', 'pin'], true)
             ? $paymentOption
             : ($this->mode === 'pin' ? 'pin' : 'online');
-        $this->admissionPin = '';
+        $this->admissionPin = ($this->paymentOption === 'pin' && $this->prefilledPin !== '')
+            ? $this->prefilledPin
+            : '';
         $this->resetValidation();
         $this->js('$flux.modal("purchase-form").show();');
     }

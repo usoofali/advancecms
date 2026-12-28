@@ -21,7 +21,11 @@ test('it correctly identifies required invoices for the student level', function
     $semester = Semester::factory()->create(['academic_session_id' => $session->id, 'name' => 'first']);
 
     $department = Department::factory()->create(['institution_id' => $institution->id]);
-    $program = Program::factory()->create(['department_id' => $department->id, 'institution_id' => $institution->id]);
+    $program = Program::factory()->create([
+        'department_id' => $department->id,
+        'institution_id' => $institution->id,
+        'duration_years' => 3,
+    ]);
 
     // Student in 300L (2023 intake, 2025/2026 session)
     $student = Student::factory()->create([
@@ -74,7 +78,11 @@ test('it correctly evaluates allowable payment percentage threshold for access r
     $semester = Semester::factory()->create(['academic_session_id' => $session->id, 'name' => 'first']);
 
     $department = Department::factory()->create(['institution_id' => $institution->id]);
-    $program = Program::factory()->create(['department_id' => $department->id, 'institution_id' => $institution->id]);
+    $program = Program::factory()->create([
+        'department_id' => $department->id,
+        'institution_id' => $institution->id,
+        'duration_years' => 3,
+    ]);
 
     $student = Student::factory()->create([
         'institution_id' => $institution->id,
@@ -146,7 +154,11 @@ test('it correctly evaluates payment threshold for placements and projects acces
     $session = AcademicSession::factory()->create(['name' => '2025/2026']);
 
     $department = Department::factory()->create(['institution_id' => $institution->id]);
-    $program = Program::factory()->create(['department_id' => $department->id, 'institution_id' => $institution->id]);
+    $program = Program::factory()->create([
+        'department_id' => $department->id,
+        'institution_id' => $institution->id,
+        'duration_years' => 3,
+    ]);
 
     $student = Student::factory()->create([
         'institution_id' => $institution->id,
@@ -231,7 +243,11 @@ test('previous session unpaid exam-required invoice blocks current session exam 
     $currentSemester = Semester::create(['academic_session_id' => $currentSession->id, 'name' => 'first', 'status' => 'active']);
 
     $department = Department::factory()->create(['institution_id' => $institution->id]);
-    $program = Program::factory()->create(['department_id' => $department->id, 'institution_id' => $institution->id]);
+    $program = Program::factory()->create([
+        'department_id' => $department->id,
+        'institution_id' => $institution->id,
+        'duration_years' => 3,
+    ]);
 
     $student = Student::create([
         'institution_id' => $institution->id,

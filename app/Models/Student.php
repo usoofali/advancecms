@@ -357,6 +357,22 @@ class Student extends Model
     }
 
     /**
+     * Scope a query to only active students.
+     */
+    public function scopeActive($query)
+    {
+        return $query->where('students.status', 'active');
+    }
+
+    /**
+     * Scope a query to active or graduated students (excluding suspended and withdrawn).
+     */
+    public function scopeActiveOrGraduated($query)
+    {
+        return $query->whereIn('students.status', ['active', 'graduated']);
+    }
+
+    /**
      * Scope a query to students enrolled by the given session and within program duration.
      */
     public function scopeEnrolledInSession($query, AcademicSession $session)

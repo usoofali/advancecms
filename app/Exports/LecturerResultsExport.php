@@ -44,6 +44,7 @@ class LecturerResultsExport
             ->where('semester_id', $this->semesterId)
             ->where('course_id', $this->courseId)
             ->whereHas('student', function ($query) {
+                $query->active();
                 if ($this->institutionId) {
                     $query->where('institution_id', $this->institutionId);
                 }

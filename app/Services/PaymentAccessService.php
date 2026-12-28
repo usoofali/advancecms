@@ -213,8 +213,7 @@ class PaymentAccessService
                     return false;
                 }
 
-                return $student->isEnrolledInSession($invoiceSession)
-                    && ! $student->exceedsProgramDurationInSession($invoiceSession);
+                return $student->isEligibleForSessionRegistration($invoiceSession);
             });
 
         if ($previousTemplates->isEmpty()) {

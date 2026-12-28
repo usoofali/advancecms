@@ -34,6 +34,7 @@ new #[Layout('layouts.guest')] class extends Component {
         $supervisor = $this->supervisor_id ? Staff::find($this->supervisor_id) : null;
 
         $projects = StudentProject::with(['student', 'department', 'program', 'supervisor', 'approvedTopic', 'currentStage'])
+            ->whereHas('student', fn ($sq) => $sq->active())
             ->when($institution?->id, fn ($q) => $q->where('institution_id', $institution->id))
             ->when($this->session_id, fn ($q) => $q->where('project_session_id', $this->session_id))
             ->when($this->dept_id, fn ($q) => $q->where('department_id', $this->dept_id))

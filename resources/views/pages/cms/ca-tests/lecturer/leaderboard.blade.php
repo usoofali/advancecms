@@ -137,6 +137,7 @@ new #[Layout('layouts.app')] #[Title('Staff CA Leaderboards')] class extends Com
 
         if ($this->tab === 'coins') {
             $coinLeaders = StudentCoin::query()
+                ->whereHas('student', fn ($sq) => $sq->active())
                 ->when($effectiveInstId, function ($q) use ($effectiveInstId) {
                     $q->whereHas('student', fn ($sq) => $sq->where('institution_id', $effectiveInstId));
                 })
@@ -145,6 +146,7 @@ new #[Layout('layouts.app')] #[Title('Staff CA Leaderboards')] class extends Com
                 ->paginate(20);
         } else {
             $academicLeaders = CaResult::selectRaw('student_id, SUM(normalized_score) as total_normalized')
+                ->whereHas('student', fn ($sq) => $sq->active())
                 ->whereHas('caTest', function ($q) use ($user, $isRestrictedLecturer, $scopedDeptIds, $isSuperAdmin, $isInstAdmin, $effectiveInstId) {
                     if ($effectiveInstId) {
                         $q->where('institution_id', $effectiveInstId);

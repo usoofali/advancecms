@@ -120,6 +120,12 @@ class LecturerResultsImport
                     continue;
                 }
 
+                if ($student->status !== 'active') {
+                    $this->failures[] = "Row {$rowNumber}: {$student->full_name} ({$student->matric_number}) is not an active student.";
+
+                    continue;
+                }
+
                 // Verify Registration
                 $registration = CourseRegistration::where('student_id', $student->id)
                     ->where('academic_session_id', $this->sessionId)

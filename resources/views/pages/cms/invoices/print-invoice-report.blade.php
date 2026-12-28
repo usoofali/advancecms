@@ -44,6 +44,10 @@ new #[Layout('layouts.guest')] #[Title('Invoice Report')] class extends Componen
 
         return $this->invoice->studentInvoices()
             ->with(['student', 'student.program', 'applicant', 'applicant.program', 'invoice', 'invoice.academicSession'])
+            ->where(function ($q) {
+                $q->whereNull('student_invoices.student_id')
+                    ->orWhereHas('student', fn ($sq) => $sq->active());
+            })
             ->when($this->search, function ($q) {
                 $q->where(function ($qq) {
                     $qq->whereHas('student', function ($sq) {

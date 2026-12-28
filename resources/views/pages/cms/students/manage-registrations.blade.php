@@ -251,6 +251,7 @@ new #[Layout('layouts.app')] #[Title('Manage Registrations')] class extends Comp
     private function getStudentsQuery()
     {
         return Student::query()
+            ->active()
             ->when($this->institution_id, function ($q) {
                 $q->where('institution_id', $this->institution_id);
             })

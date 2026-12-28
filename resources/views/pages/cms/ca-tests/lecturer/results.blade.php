@@ -192,7 +192,8 @@ new #[Layout('layouts.app')] #[Title('CA Test Results')] class extends Component
         $this->authorizeCourseAccess($course);
 
         // Get all unique students who have a graded CaResult for ANY test in this course
-        $studentsToSync = CaResult::whereHas('caTest', function ($query) use ($course) {
+        $studentsToSync = CaResult::whereHas('student', fn ($sq) => $sq->active())
+            ->whereHas('caTest', function ($query) use ($course) {
             $query->where('course_id', $course->id)
                 ->where('test_type', 'graded')
                 ->when($this->session_id, fn ($sq) => $sq->where('academic_session_id', (int) $this->session_id));
@@ -375,6 +376,7 @@ new #[Layout('layouts.app')] #[Title('CA Test Results')] class extends Component
             if ($selectedTest) {
                 $search = trim($this->search);
                 $results = CaResult::where('ca_test_id', $selectedTest->id)
+                    ->whereHas('student', fn ($sq) => $sq->active())
                     ->with('student.user')
                     ->when($search !== '', function ($query) use ($search) {
                         $query->whereHas('student', function ($sq) use ($search) {

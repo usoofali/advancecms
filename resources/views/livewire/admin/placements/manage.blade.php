@@ -358,6 +358,7 @@ new #[Layout('layouts.app')] class extends Component {
         $instId = auth()->user()?->institution_id;
 
         return Student::query()
+            ->active()
             ->when($instId, fn ($q) => $q->where('institution_id', $instId))
             ->where('program_id', $this->batch_program_id)
             ->atLevel($this->batch_level, $session)
@@ -450,6 +451,7 @@ new #[Layout('layouts.app')] class extends Component {
 
         $instId = auth()->user()?->institution_id;
         $students = Student::query()
+            ->active()
             ->when($instId, fn ($q) => $q->where('institution_id', $instId))
             ->whereIn('id', $this->batch_selected_student_ids)
             ->get();
@@ -752,6 +754,7 @@ new #[Layout('layouts.app')] class extends Component {
                     'placementDocuments',
                     'generatedDocuments' => fn ($q) => $q->latest(),
                 ])
+                ->whereHas('student', fn ($sq) => $sq->active())
                 ->when($instId, fn ($q) => $q->whereHas('student', fn ($sq) => $sq->where('institution_id', $instId)))
                 ->when($this->search, function ($query) {
                     $query->whereHas('student', function ($q) {
@@ -777,6 +780,7 @@ new #[Layout('layouts.app')] class extends Component {
 
             'modalStudents' => ($this->create_program_id && $this->create_level && $activeSession)
                 ? Student::query()
+                    ->active()
                     ->when($instId, fn ($q) => $q->where('institution_id', $instId))
                     ->where('program_id', $this->create_program_id)
                     ->atLevel($this->create_level, $activeSession)

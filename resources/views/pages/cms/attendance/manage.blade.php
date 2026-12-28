@@ -109,7 +109,9 @@ new #[Layout('layouts.app')] #[Title('Manage Attendance')] class extends Compone
 
         // Calculate total students marked across active sessions
         $attendanceIds = (clone $query)->pluck('attendances.id');
-        $studentsMarked = AttendanceRecord::whereIn('attendance_id', $attendanceIds)->count();
+        $studentsMarked = AttendanceRecord::whereIn('attendance_id', $attendanceIds)
+            ->whereHas('student', fn ($q) => $q->active())
+            ->count();
 
         return [
             'contacts' => $contacts,
@@ -165,6 +167,7 @@ new #[Layout('layouts.app')] #[Title('Manage Attendance')] class extends Compone
     {
         $this->selectedAttendanceId = $attendanceId;
         $this->modalStudents = AttendanceRecord::where('attendance_id', $attendanceId)
+            ->whereHas('student', fn ($q) => $q->active())
             ->with('student')
             ->get()
             ->sortBy(fn($record) => $record->student->last_name)

@@ -36,6 +36,8 @@ class ResultsFilterService
      */
     public static function applyToQuery(Builder $query, array $filters): Builder
     {
+        $query->whereHas('student', fn ($sq) => $sq->activeOrGraduated());
+
         if (self::filterActive($filters['institution_id'] ?? null)) {
             $query->where('results.institution_id', $filters['institution_id']);
         }

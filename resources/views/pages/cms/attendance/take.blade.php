@@ -68,7 +68,7 @@ new #[Layout('layouts.app')] #[Title('Take Attendance')] class extends Component
                 'academic_session_id' => $allocation->academic_session_id,
                 'semester_id' => $allocation->semester_id,
                 'status' => 'registered',
-            ])->get();
+            ])->whereHas('student', fn ($q) => $q->active())->get();
 
             foreach ($students as $reg) {
                 $this->attendance_data[$reg->student_id] = true;
@@ -92,13 +92,13 @@ new #[Layout('layouts.app')] #[Title('Take Attendance')] class extends Component
             foreach ($this->selected_allocation_ids as $index => $allocationId) {
                 $allocation = CourseAllocation::findOrFail($allocationId);
                 
-                // Get students registered for THIS specific allocation
+                // Get active students registered for THIS specific allocation
                 $regStudentIds = CourseRegistration::where([
                     'course_id' => $allocation->course_id,
                     'academic_session_id' => $allocation->academic_session_id,
                     'semester_id' => $allocation->semester_id,
                     'status' => 'registered',
-                ])->pluck('student_id')->toArray();
+                ])->whereHas('student', fn ($q) => $q->active())->pluck('student_id')->toArray();
 
                 $relevantData = collect($this->attendance_data)
                     ->filter(fn($val, $key) => in_array($key, $regStudentIds));
@@ -185,6 +185,7 @@ new #[Layout('layouts.app')] #[Title('Take Attendance')] class extends Component
                         'semester_id' => $allocation->semester_id,
                         'status' => 'registered',
                     ])
+                        ->whereHas('student', fn ($q) => $q->active())
                         ->with('student')
                         ->get();
                     $students = $students->merge($courseStudents);

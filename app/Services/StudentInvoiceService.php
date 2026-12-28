@@ -20,6 +20,10 @@ class StudentInvoiceService
             return false;
         }
 
+        if ($student->status !== 'active') {
+            return false;
+        }
+
         // 2. Tenancy check
         if ($invoice->institution_id !== $student->institution_id) {
             return false;
@@ -138,8 +142,9 @@ class StudentInvoiceService
             return 0;
         }
 
-        // 1. Build a query of students enrolled in this session who belong to the invoice's department
+        // 1. Build a query of active students enrolled in this session who belong to the invoice's department
         $query = Student::where('institution_id', $invoice->institution_id)
+            ->active()
             ->enrolledInSession($session)
             ->whereHas('program', function ($q) use ($invoice) {
                 $q->where('department_id', $invoice->department_id);

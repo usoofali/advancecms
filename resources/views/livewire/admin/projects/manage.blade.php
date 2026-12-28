@@ -101,6 +101,12 @@ new #[Layout('layouts.app')] class extends Component {
         Gate::authorize('projects.view');
         $this->authorizeInstitution($student->institution_id);
 
+        if ($student->status !== 'active') {
+            Flux::toast('Only active students can be registered for a project session.', variant: 'danger');
+
+            return;
+        }
+
         if (! $this->selectedSessionId) {
             Flux::toast('Please select an active project session first.', variant: 'warning');
 
@@ -300,6 +306,7 @@ new #[Layout('layouts.app')] class extends Component {
             : null;
 
         $baseSessionProjects = fn () => StudentProject::when($institutionId !== null, fn ($q) => $q->where('institution_id', $institutionId))
+            ->whereHas('student', fn ($sq) => $sq->active())
             ->where('project_session_id', $session->id);
 
         $stats = [
@@ -311,6 +318,7 @@ new #[Layout('layouts.app')] class extends Component {
 
         // Matrix Query
         $projectsQuery = StudentProject::with(['student', 'department', 'program', 'supervisor', 'approvedTopic', 'currentStage', 'topics'])
+            ->whereHas('student', fn ($sq) => $sq->active())
             ->when($institutionId !== null, fn ($q) => $q->where('institution_id', $institutionId))
             ->when($this->selectedSessionId, fn ($q) => $q->where('project_session_id', $this->selectedSessionId))
             ->when($this->department_id, fn ($q) => $q->where('department_id', $this->department_id))
@@ -336,6 +344,7 @@ new #[Layout('layouts.app')] class extends Component {
                 : null;
 
             $unregisteredStudents = Student::with(['department', 'program'])
+                ->active()
                 ->when($institutionId !== null, fn ($q) => $q->where('institution_id', $institutionId))
                 ->whereNotIn('id', $registeredIds)
                 ->when($this->department_id, fn ($q) => $q->whereHas('program', fn ($pq) => $pq->where('department_id', $this->department_id)))
@@ -360,6 +369,7 @@ new #[Layout('layouts.app')] class extends Component {
         $pendingProjectTopics = [];
         if ($this->activeTab === 'topics' && $session) {
             $pendingProjectTopics = StudentProject::with(['student', 'program', 'topics', 'approvedTopic'])
+                ->whereHas('student', fn ($sq) => $sq->active())
                 ->when($institutionId !== null, fn ($q) => $q->where('institution_id', $institutionId))
                 ->where('project_session_id', $session->id)
                 ->when($this->topic_filter === 'pending', fn ($q) => $q->whereNull('approved_topic_id')->whereHas('topics', fn ($t) => $t->whereIn('status', ['Submitted', 'Modification Requested'])))

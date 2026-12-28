@@ -152,6 +152,7 @@ class PlacementSupervisorResolver
         $orgNames = Organization::whereIn('id', $orgIds)->pluck('name')->filter()->unique();
 
         $allPlacements = StudentPlacement::query()
+            ->whereHas('student', fn ($sq) => $sq->active())
             ->with(['student.user', 'student.department', 'student.program', 'organization', 'evaluation'])
             ->where(function ($q) use ($orgIds, $orgNames) {
                 $q->whereIn('organization_id', $orgIds);

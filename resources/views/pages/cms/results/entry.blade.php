@@ -68,6 +68,7 @@ new #[Layout('layouts.app')] #[Title('Result Entry')] class extends Component {
 
         $studentIds = CourseRegistration::where('course_id', $this->course_id)
             ->where('semester_id', $this->semester_id)
+            ->whereHas('student', fn ($q) => $q->active())
             ->pluck('student_id');
 
         $existingResults = Result::whereIn('student_id', $studentIds)
@@ -111,7 +112,10 @@ new #[Layout('layouts.app')] #[Title('Result Entry')] class extends Component {
         $targetSemesterId = $targetSem?->id ?? $this->semester_id;
 
         $student = Student::with('program')->find($studentId);
-        $isExamLocked = (bool) $student?->program?->exam_scores_locked;
+        if (! $student || $student->status !== 'active') {
+            return;
+        }
+        $isExamLocked = (bool) $student->program?->exam_scores_locked;
 
         $examScore = (float) ($this->scores[$studentId]['exam'] ?: 0);
 
@@ -303,7 +307,8 @@ new #[Layout('layouts.app')] #[Title('Result Entry')] class extends Component {
                 ->where('course_id', $this->course_id)
                 ->where('semester_id', $this->semester_id)
                 ->whereHas('student', function ($query) {
-                    $query->when($this->filter_program, fn($q) => $q->where('program_id', $this->filter_program));
+                    $query->active()
+                        ->when($this->filter_program, fn ($q) => $q->where('program_id', $this->filter_program));
                 })
                 ->get()
                 ->sortBy(fn($reg) => $reg->student->matric_number)

@@ -134,9 +134,20 @@ new #[Layout('layouts.app')] #[Title('Course Registration')] class extends Compo
 
         // Admin view: We don't block registration even if closed, but we keep the status for awareness
 
-        // Verify student eligibility for the selected session (admission year & program duration)
+        // Verify student is active and eligible for the selected session (admission year & program duration)
         $student = Student::with('program')->find($this->student_id);
         $session = AcademicSession::find($this->session_id);
+
+        if ($student && $student->status !== 'active') {
+            $message = __('Only active students can be registered for courses.');
+            $this->addError('selected_courses', $message);
+            $this->dispatch('notify', [
+                'type' => 'error',
+                'message' => $message,
+            ]);
+
+            return;
+        }
 
         if ($student && $session && ! $student->isEligibleForSessionRegistration($session)) {
             $message = ! $student->isEnrolledInSession($session)
@@ -555,6 +566,7 @@ new #[Layout('layouts.app')] #[Title('Course Registration')] class extends Compo
                 ? []
                 : \App\Models\Institution::query()->where('status', 'active')->orderBy('name')->get(),
             'students'          => Student::query()
+                ->active()
                 ->with('program.department')
                 ->when($this->institution_id, fn($q) => $q->where('institution_id', $this->institution_id))
                 ->when($this->department_id, function($q) {

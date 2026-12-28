@@ -53,7 +53,10 @@ new #[Layout('layouts.app')] #[Title('Verify Payments')] class extends Component
             $query->where('institution_id', $user->institution_id);
         }
 
-        return $query;
+        return $query->where(function ($q) {
+            $q->whereDoesntHave('studentInvoice', fn ($sq) => $sq->whereNotNull('student_id'))
+                ->orWhereHas('studentInvoice.student', fn ($sq) => $sq->active());
+        });
     }
 
     public function payments()

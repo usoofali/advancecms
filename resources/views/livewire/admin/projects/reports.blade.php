@@ -66,6 +66,7 @@ new #[Layout('layouts.app')] class extends Component {
         $supervisors = Staff::when($institutionId, fn ($q) => $q->where('institution_id', $institutionId))->get();
 
         $projectsQuery = StudentProject::with(['student', 'department', 'program', 'supervisor', 'approvedTopic', 'currentStage'])
+            ->whereHas('student', fn ($sq) => $sq->active())
             ->when($institutionId, fn ($q) => $q->where('institution_id', $institutionId))
             ->when($this->selectedSessionId, fn ($q) => $q->where('project_session_id', $this->selectedSessionId))
             ->when($this->department_id, fn ($q) => $q->where('department_id', $this->department_id))
@@ -77,6 +78,7 @@ new #[Layout('layouts.app')] class extends Component {
 
         // Supervisor Workload Distribution
         $supervisorWorkloads = StudentProject::selectRaw('supervisor_id, count(*) as count')
+            ->whereHas('student', fn ($sq) => $sq->active())
             ->when($institutionId, fn ($q) => $q->where('institution_id', $institutionId))
             ->when($this->selectedSessionId, fn ($q) => $q->where('project_session_id', $this->selectedSessionId))
             ->whereNotNull('supervisor_id')

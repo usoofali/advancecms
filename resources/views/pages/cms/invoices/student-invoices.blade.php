@@ -47,6 +47,10 @@ new #[Layout('layouts.app')] #[Title('Manage Student Invoices')] class extends C
             ->leftJoin('students', 'student_invoices.student_id', '=', 'students.id')
             ->leftJoin('applicants', 'student_invoices.applicant_id', '=', 'applicants.id')
             ->with(['student', 'applicant'])
+            ->where(function ($q) {
+                $q->whereNull('student_invoices.student_id')
+                    ->orWhereHas('student', fn ($sq) => $sq->active());
+            })
             ->when($this->search, function ($q) {
                 $q->where(function ($qq) {
                     $qq->whereHas('student', function ($sq) {
@@ -83,6 +87,10 @@ new #[Layout('layouts.app')] #[Title('Manage Student Invoices')] class extends C
         $session = $this->invoice->academicSession;
 
         $query = $this->invoice->studentInvoices()
+            ->where(function ($q) {
+                $q->whereNull('student_invoices.student_id')
+                    ->orWhereHas('student', fn ($sq) => $sq->active());
+            })
             ->when($this->search, function ($q) {
                 $q->where(function ($qq) {
                     $qq->whereHas('student', function ($sq) {
@@ -211,6 +219,10 @@ new #[Layout('layouts.app')] #[Title('Manage Student Invoices')] class extends C
             ->leftJoin('students', 'student_invoices.student_id', '=', 'students.id')
             ->leftJoin('applicants', 'student_invoices.applicant_id', '=', 'applicants.id')
             ->with(['student', 'student.program', 'applicant', 'applicant.program'])
+            ->where(function ($q) {
+                $q->whereNull('student_invoices.student_id')
+                    ->orWhereHas('student', fn ($sq) => $sq->active());
+            })
             ->when($this->search, function ($q) {
                 $q->where(function ($qq) {
                     $qq->whereHas('student', function ($sq) {

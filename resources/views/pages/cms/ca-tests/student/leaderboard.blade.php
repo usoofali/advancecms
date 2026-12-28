@@ -30,7 +30,8 @@ new #[Layout('layouts.app')] #[Title('CA Leaderboards')] class extends Component
         $academicLeaders = [];
 
         if ($this->tab === 'coins') {
-            $coinLeaders = StudentCoin::with('student.user')
+            $coinLeaders = StudentCoin::whereHas('student', fn ($sq) => $sq->active())
+                ->with('student.user')
                 ->orderByDesc('total_coins')
                 ->paginate(20);
         } else {
@@ -39,6 +40,7 @@ new #[Layout('layouts.app')] #[Title('CA Leaderboards')] class extends Component
                 // For simplicity, we fetch top results for the specific course's tests
                 // Or better, we calculate the sum of normalized scores per student.
                 $academicLeaders = CaResult::selectRaw('student_id, SUM(normalized_score) as total_normalized')
+                    ->whereHas('student', fn ($sq) => $sq->active())
                     ->whereHas('caTest', function ($q) {
                         $q->where('course_id', $this->course_id);
                     })

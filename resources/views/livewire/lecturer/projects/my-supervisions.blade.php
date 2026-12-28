@@ -138,6 +138,7 @@ new #[Layout('layouts.app')] class extends Component {
         $staffId = $staff?->id;
 
         $projects = StudentProject::with(['student', 'program', 'approvedTopic', 'currentStage', 'submissions'])
+            ->whereHas('student', fn ($sq) => $sq->active())
             ->when($staffId, fn ($q) => $q->where('supervisor_id', $staffId), fn ($q) => $q->whereRaw('1 = 0'))
             ->when($user->institution_id, fn ($q) => $q->where('institution_id', $user->institution_id))
             ->when($this->status_filter, fn ($q) => $q->where('overall_status', $this->status_filter))
@@ -155,6 +156,7 @@ new #[Layout('layouts.app')] class extends Component {
             ->when($staffId, function ($q) use ($staffId, $user) {
                 $q->whereHas('studentProject', function ($pq) use ($staffId, $user) {
                     $pq->where('supervisor_id', $staffId)
+                        ->whereHas('student', fn ($sq) => $sq->active())
                         ->when($user->institution_id, fn ($iq) => $iq->where('institution_id', $user->institution_id));
                 });
             }, fn ($q) => $q->whereRaw('1 = 0'))

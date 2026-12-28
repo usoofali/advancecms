@@ -32,6 +32,7 @@ class BatchCourseRegistrationService
         $semesterNumber = strtolower(trim($semester->name)) === 'second' || str_contains(strtolower($semester->name), '2') ? 2 : 1;
 
         $students = Student::query()
+            ->active()
             ->with(['program.department.gradingSystem', 'department.gradingSystem'])
             ->where('institution_id', $institutionId)
             ->whereIn('id', $studentIds)

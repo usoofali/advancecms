@@ -174,6 +174,7 @@ new #[Layout('layouts.app')] #[Title('Manage CA Access')] class extends Componen
         if ($test) {
             $students = CourseRegistration::where('course_id', $test->course_id)
                 ->where('academic_session_id', $test->academic_session_id)
+                ->whereHas('student', fn ($sq) => $sq->active())
                 ->with([
                     'student.user',
                     'student.caBlocks' => function ($query) use ($test) {

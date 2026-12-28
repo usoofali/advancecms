@@ -42,6 +42,7 @@ new #[Layout('layouts.app')] class extends Component {
 
         $evaluationsQuery = PlacementEvaluation::query()
             ->with(['student.user', 'student.department', 'student.program', 'student.studentPlacements.organization', 'placement.organization', 'supervisor'])
+            ->whereHas('student', fn ($s) => $s->active())
             ->when($instId, fn ($q) => $q->whereHas('student', fn ($s) => $s->where('institution_id', $instId)))
             ->when($this->sessionFilter, fn ($q) => $q->where('academic_session_id', $this->sessionFilter))
             ->when($this->orgFilter, fn ($q) => $q->whereHas('placement', fn ($p) => $p->where('organization_id', $this->orgFilter)))

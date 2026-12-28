@@ -139,7 +139,10 @@ class LecturerResultsImport
                     ->first();
 
                 $finalCa = $caScore !== null ? $caScore : ($existingResult ? $existingResult->ca_score : 0);
-                $finalExam = $examScore !== null ? $examScore : ($existingResult ? $existingResult->exam_score : 0);
+                $isExamLocked = (bool) $student->program?->exam_scores_locked;
+                $finalExam = $isExamLocked
+                    ? ($existingResult ? $existingResult->exam_score : 0)
+                    : ($examScore !== null ? $examScore : ($existingResult ? $existingResult->exam_score : 0));
 
                 // Calculate grades
                 $grading = GradingService::calculateGrades($finalCa, $finalExam, $student->program?->department);

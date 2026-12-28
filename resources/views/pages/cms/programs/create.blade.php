@@ -16,6 +16,7 @@ new #[Layout('layouts.app')] #[Title('Add Program')] class extends Component {
     public string $award_type = 'diploma';
     public string $status = 'active';
     public bool $results_locked = false;
+    public bool $exam_scores_locked = false;
 
     public function mount(): void
     {
@@ -88,6 +89,7 @@ new #[Layout('layouts.app')] #[Title('Add Program')] class extends Component {
             'award_type'    => ['required', 'in:certificate,diploma,degree'],
             'status'         => ['required', 'in:active,inactive'],
             'results_locked' => ['boolean'],
+            'exam_scores_locked' => ['boolean'],
         ], [
             'acronym.unique' => __('A program with this acronym already exists in the selected institution.'),
         ]);
@@ -186,6 +188,7 @@ new #[Layout('layouts.app')] #[Title('Add Program')] class extends Component {
 
                 <div class="pt-2 border-t border-zinc-100 dark:border-zinc-800">
                     <flux:switch wire:model="results_locked" :label="__('Lock Results for Students')" :description="__('If enabled, students in this program will not be able to view their academic results and will see a message indicating results are being processed.')" />
+                    <flux:switch wire:model="exam_scores_locked" :label="__('Lock Manual Exam Score Entry')" :description="__('If enabled, exam score fields in Result Entry will be disabled (read-only) for students in this program. CA scores can still be edited.')" />
                 </div>
             </div>
         </flux:fieldset>

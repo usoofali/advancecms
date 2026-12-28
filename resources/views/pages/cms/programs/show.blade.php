@@ -98,6 +98,19 @@ new #[Layout('layouts.app')] #[Title('Program Summary')] class extends Component
         ]);
     }
 
+    public function toggleExamScoreLock(): void
+    {
+        Gate::authorize('programs.edit');
+
+        $this->program->update(['exam_scores_locked' => ! $this->program->exam_scores_locked]);
+        $statusText = $this->program->exam_scores_locked ? 'locked' : 'unlocked';
+
+        $this->dispatch('notify', [
+            'type' => 'success',
+            'message' => "Program exam scores {$statusText} successfully.",
+        ]);
+    }
+
     public function with(): array
     {
         $programCourseBaseQuery = Course::query()
@@ -226,6 +239,9 @@ new #[Layout('layouts.app')] #[Title('Program Summary')] class extends Component
                 <flux:badge :color="$program->results_locked ? 'red' : 'green'" size="sm" :icon="$program->results_locked ? 'lock-closed' : 'lock-open'">
                     {{ $program->results_locked ? __('Results Locked') : __('Results Available') }}
                 </flux:badge>
+                <flux:badge :color="$program->exam_scores_locked ? 'red' : 'green'" size="sm" :icon="$program->exam_scores_locked ? 'lock-closed' : 'lock-open'">
+                    {{ $program->exam_scores_locked ? __('Exam Scores Locked') : __('Exam Scores Editable') }}
+                </flux:badge>
             </div>
 
             <flux:heading size="xl" class="font-bold break-words">{{ $program->name }}</flux:heading>
@@ -256,6 +272,9 @@ new #[Layout('layouts.app')] #[Title('Program Summary')] class extends Component
             @can('programs.edit')
                 <flux:button :icon="$program->results_locked ? 'lock-open' : 'lock-closed'" variant="ghost" wire:click="toggleResultLock">
                     {{ $program->results_locked ? __('Unlock Results') : __('Lock Results') }}
+                </flux:button>
+                <flux:button :icon="$program->exam_scores_locked ? 'lock-open' : 'lock-closed'" variant="ghost" wire:click="toggleExamScoreLock">
+                    {{ $program->exam_scores_locked ? __('Unlock Exam Scores') : __('Lock Exam Scores') }}
                 </flux:button>
                 <flux:button icon="pencil" variant="primary" :href="route('cms.programs.edit', $program)" wire:navigate>
                     {{ __('Edit Program') }}

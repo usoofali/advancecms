@@ -24,12 +24,14 @@ class Program extends Model
         'award_type',
         'status',
         'results_locked',
+        'exam_scores_locked',
     ];
 
     protected function casts(): array
     {
         return [
             'results_locked' => 'boolean',
+            'exam_scores_locked' => 'boolean',
         ];
     }
 

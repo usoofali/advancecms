@@ -393,9 +393,17 @@ new #[Layout('layouts.app')] #[Title('Student Profile')] class extends Component
 }; ?>
 
 <div class="space-y-6 min-w-0 max-w-full overflow-x-hidden">
+    @if (! auth()->user()->hasRole('Student') && (auth()->user()->can('students.view') || auth()->user()->can('students.view_dept')))
+        <div class="flex items-center justify-between gap-3">
+            <flux:button icon="arrow-left" variant="ghost" size="sm" :href="route('cms.students.index')" wire:navigate>
+                {{ __('Back to Students') }}
+            </flux:button>
+        </div>
+    @endif
+
     {{-- Header Section --}}
-    <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-4 p-4 sm:p-6 bg-white dark:bg-zinc-800 rounded-2xl border border-zinc-200 dark:border-zinc-700 shadow-sm min-w-0">
-        <div class="flex flex-col sm:flex-row items-start sm:items-center gap-4 sm:gap-6 min-w-0 flex-1">
+    <div class="flex flex-col gap-4 p-4 sm:p-6 bg-white dark:bg-zinc-800 rounded-2xl border border-zinc-200 dark:border-zinc-700 shadow-sm min-w-0">
+        <div class="flex flex-col sm:flex-row items-start sm:items-center gap-4 sm:gap-6 min-w-0 w-full">
             <div class="relative group shrink-0">
                 <div class="h-20 w-20 sm:h-24 sm:w-24 rounded-2xl bg-zinc-100 dark:bg-zinc-900 border-2 border-zinc-200 dark:border-zinc-700 overflow-hidden flex items-center justify-center shadow-inner">
                     @if ($student->photo_path)
@@ -407,7 +415,7 @@ new #[Layout('layouts.app')] #[Title('Student Profile')] class extends Component
             </div>
 
             <div class="space-y-1.5 min-w-0 flex-1">
-                <flux:heading size="xl" class="font-black text-xl sm:text-2xl xl:text-3xl break-words leading-tight">{{ $student->full_name }}</flux:heading>
+                <flux:heading size="xl" class="font-black text-xl sm:text-2xl lg:text-3xl leading-tight break-words md:whitespace-nowrap">{{ $student->full_name }}</flux:heading>
                 <div class="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
                     <span class="font-mono text-xs sm:text-sm font-bold text-zinc-500 uppercase tracking-tighter bg-zinc-100 dark:bg-zinc-900 px-2 py-0.5 rounded border border-zinc-200 dark:border-zinc-700 break-all">
                         {{ $student->matric_number }}
@@ -429,7 +437,7 @@ new #[Layout('layouts.app')] #[Title('Student Profile')] class extends Component
             </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2 w-full xl:w-auto xl:justify-end">
+        <div class="flex flex-wrap items-center gap-2 w-full pt-4 border-t border-zinc-100 dark:border-zinc-700/60">
             @if (! $hasUserAccount && auth()->user()->can('students.edit'))
                 <flux:button icon="user-plus" variant="primary" color="red" wire:click="createUserAccount">
                     {{ __('Create User Account') }}

@@ -1,18 +1,19 @@
 <?php
 
-use App\Models\Course;
-use App\Models\AcademicSession;
-use App\Models\Semester;
-use App\Models\CourseRegistration;
-use App\Models\Result;
-use App\Services\GradingService;
 use App\Exports\LecturerResultsExport;
 use App\Imports\LecturerResultsImport;
-use Livewire\WithFileUploads;
+use App\Models\AcademicSession;
+use App\Models\Course;
+use App\Models\CourseRegistration;
+use App\Models\Result;
+use App\Models\Semester;
+use App\Models\Student;
+use App\Services\ActivityLogger;
+use App\Services\GradingService;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
-use App\Services\ActivityLogger;
+use Livewire\WithFileUploads;
 
 new #[Layout('layouts.app')] #[Title('Result Entry')] class extends Component {
     use WithFileUploads;
@@ -107,17 +108,34 @@ new #[Layout('layouts.app')] #[Title('Result Entry')] class extends Component {
             ->where('name', $course->semester == 1 ? 'first' : 'second')
             ->first();
 
+        $targetSemesterId = $targetSem?->id ?? $this->semester_id;
+
+        $student = Student::with('program')->find($studentId);
+        $isExamLocked = (bool) $student?->program?->exam_scores_locked;
+
+        $examScore = (float) ($this->scores[$studentId]['exam'] ?: 0);
+
+        if ($isExamLocked) {
+            $existingResult = Result::where('student_id', $studentId)
+                ->where('course_id', $this->course_id)
+                ->where('semester_id', $targetSemesterId)
+                ->first();
+
+            $examScore = (float) ($existingResult?->exam_score ?? 0);
+            $this->scores[$studentId]['exam'] = $examScore;
+        }
+
         $result = Result::updateOrCreate(
             [
                 'student_id' => $studentId,
                 'course_id' => $this->course_id,
-                'semester_id' => $targetSem?->id ?? $this->semester_id,
+                'semester_id' => $targetSemesterId,
             ],
             [
                 'institution_id' => $this->institution_id ?: auth()->user()->institution_id,
                 'academic_session_id' => $this->session_id,
                 'ca_score' => (float) ($this->scores[$studentId]['ca'] ?: 0),
-                'exam_score' => (float) ($this->scores[$studentId]['exam'] ?: 0),
+                'exam_score' => $examScore,
             ]
         );
 
@@ -421,7 +439,21 @@ new #[Layout('layouts.app')] #[Title('Result Entry')] class extends Component {
     </flux:card>
 
     @if ($course_id && $course_id !== 'null' && count($students) > 0)
+        @php
+            $hasLockedExamProgram = $students->contains(fn ($stu) => (bool) $stu->program?->exam_scores_locked);
+        @endphp
+
         <div class="space-y-6">
+            @if ($hasLockedExamProgram)
+                <div class="flex items-start gap-3 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/30 p-4 text-sm text-amber-800 dark:text-amber-200">
+                    <flux:icon.lock-closed class="size-5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                    <div>
+                        <span class="font-semibold">{{ __('Exam scores are locked.') }}</span>
+                        {{ __('Manual editing of exam fields is disabled for locked program(s). You can still view existing exam scores and edit CA scores.') }}
+                    </div>
+                </div>
+            @endif
+
             <flux:card>
                 <div class="relative overflow-x-auto">
                     <flux:table>
@@ -433,6 +465,9 @@ new #[Layout('layouts.app')] #[Title('Result Entry')] class extends Component {
                         </flux:table.columns>
                         <flux:table.rows>
                             @foreach ($students as $stu)
+                                @php
+                                    $isExamLocked = (bool) $stu->program?->exam_scores_locked;
+                                @endphp
                                 <flux:table.row
                                     wire:key="{{ $session_id }}-{{ $semester_id }}-{{ $course_id }}-{{ $stu->id }}-{{ $scoreVersion }}"
                                     x-data="{
@@ -451,8 +486,16 @@ new #[Layout('layouts.app')] #[Title('Result Entry')] class extends Component {
                                             wire:change="saveSingleResult({{ $stu->id }})" size="sm" class="w-24" />
                                     </flux:table.cell>
                                     <flux:table.cell>
-                                        <flux:input type="number" step="0.5" x-model.number="exam" wire:model.blur="scores.{{ $stu->id }}.exam"
-                                            wire:change="saveSingleResult({{ $stu->id }})" size="sm" class="w-24" />
+                                        @if ($isExamLocked)
+                                            <div class="flex items-center gap-1.5">
+                                                <flux:input type="number" step="0.5" :value="(float) (($scores[$stu->id]['exam'] ?? 0) ?: 0)"
+                                                    size="sm" class="w-24" variant="filled" disabled readonly />
+                                                <flux:icon.lock-closed class="size-3.5 text-zinc-400 shrink-0" />
+                                            </div>
+                                        @else
+                                            <flux:input type="number" step="0.5" x-model.number="exam" wire:model.blur="scores.{{ $stu->id }}.exam"
+                                                wire:change="saveSingleResult({{ $stu->id }})" size="sm" class="w-24" />
+                                        @endif
                                     </flux:table.cell>
                                     <flux:table.cell>
                                         <div class="font-bold text-center text-zinc-900 dark:text-zinc-100" x-text="total">

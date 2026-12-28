@@ -88,6 +88,21 @@ new #[Layout('layouts.app')] #[Title('Programs')] class extends Component {
         }
     }
 
+    public function toggleExamScoreLock(int $id): void
+    {
+        Gate::authorize('programs.edit');
+
+        $program = Program::find($id);
+        if ($program) {
+            $program->update(['exam_scores_locked' => ! $program->exam_scores_locked]);
+            $statusText = $program->exam_scores_locked ? 'locked' : 'unlocked';
+            $this->dispatch('notify', [
+                'type' => 'success',
+                'message' => "Program exam scores {$statusText} successfully.",
+            ]);
+        }
+    }
+
     public function with(): array
     {
         $user = auth()->user();
@@ -150,6 +165,7 @@ new #[Layout('layouts.app')] #[Title('Programs')] class extends Component {
                         <flux:table.column>{{ __('Award') }}</flux:table.column>
                         <flux:table.column>{{ __('Status') }}</flux:table.column>
                         <flux:table.column>{{ __('Result Status') }}</flux:table.column>
+                        <flux:table.column>{{ __('Exam Score') }}</flux:table.column>
                         <flux:table.column class="text-right">{{ __('Actions') }}</flux:table.column>
                     </flux:table.columns>
                     <flux:table.rows>
@@ -195,6 +211,17 @@ new #[Layout('layouts.app')] #[Title('Programs')] class extends Component {
                                         </flux:badge>
                                     @endif
                                 </flux:table.cell>
+                                <flux:table.cell>
+                                    @if ($program->exam_scores_locked)
+                                        <flux:badge color="red" size="sm" icon="lock-closed">
+                                            {{ __('Locked') }}
+                                        </flux:badge>
+                                    @else
+                                        <flux:badge color="green" size="sm" icon="lock-open">
+                                            {{ __('Editable') }}
+                                        </flux:badge>
+                                    @endif
+                                </flux:table.cell>
                                 <flux:table.cell class="text-right">
                                     <flux:dropdown position="bottom" align="end">
                                         <flux:button variant="ghost" size="sm" icon="ellipsis-horizontal" inset="top bottom" />
@@ -205,6 +232,9 @@ new #[Layout('layouts.app')] #[Title('Programs')] class extends Component {
                                             @can('programs.edit')
                                                 <flux:menu.item :icon="$program->results_locked ? 'lock-open' : 'lock-closed'" wire:click="toggleResultLock({{ $program->id }})">
                                                     {{ $program->results_locked ? __('Unlock Results') : __('Lock Results') }}
+                                                </flux:menu.item>
+                                                <flux:menu.item :icon="$program->exam_scores_locked ? 'lock-open' : 'lock-closed'" wire:click="toggleExamScoreLock({{ $program->id }})">
+                                                    {{ $program->exam_scores_locked ? __('Unlock Exam Scores') : __('Lock Exam Scores') }}
                                                 </flux:menu.item>
                                                 <flux:menu.item icon="pencil" :href="route('cms.programs.edit', $program)" wire:navigate>
                                                     {{ __('Edit') }}
@@ -224,7 +254,7 @@ new #[Layout('layouts.app')] #[Title('Programs')] class extends Component {
                             </flux:table.row>
                         @empty
                             <flux:table.row>
-                                <flux:table.cell colspan="8" class="py-12 text-center text-zinc-500 dark:text-zinc-400">
+                                <flux:table.cell colspan="9" class="py-12 text-center text-zinc-500 dark:text-zinc-400">
                                     {{ __('No programs found.') }}
                                 </flux:table.cell>
                             </flux:table.row>

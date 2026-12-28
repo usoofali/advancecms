@@ -224,7 +224,7 @@
                             <flux:sidebar.item icon="academic-cap" icon:class="text-purple-500 dark:text-purple-400"
                                 :href="route('cms.projects.student.index')"
                                 :current="request()->routeIs('cms.projects.student.index')" wire:navigate>
-                                {{ __('My Academic Project') }}
+                                {{ __('My Project') }}
                             </flux:sidebar.item>
                         @endcan
                     @endif
@@ -295,7 +295,7 @@
                         <flux:sidebar.item icon="chart-bar" icon:class="text-cyan-500 dark:text-cyan-400"
                             :href="route('cms.placements.index')" :current="request()->routeIs('cms.placements.index')"
                             wire:navigate>
-                            {{ __('Placements Dashboard') }}
+                            {{ __('Dashboard') }}
                         </flux:sidebar.item>
                     @endcan
 
@@ -311,7 +311,7 @@
                         <flux:sidebar.item icon="tag" icon:class="text-pink-500 dark:text-pink-400"
                             :href="route('cms.placements.types')" :current="request()->routeIs('cms.placements.types')"
                             wire:navigate>
-                            {{ __('Placement Types') }}
+                            {{ __('Types') }}
                         </flux:sidebar.item>
                     @endcan
 
@@ -319,7 +319,7 @@
                         <flux:sidebar.item icon="briefcase" icon:class="text-amber-500 dark:text-amber-400"
                             :href="route('cms.placements.manage')" :current="request()->routeIs('cms.placements.manage')"
                             wire:navigate>
-                            {{ __('Manage Placements') }}
+                            {{ __('Management') }}
                         </flux:sidebar.item>
                     @endcan
 
@@ -327,7 +327,7 @@
                         <flux:sidebar.item icon="user-group" icon:class="text-teal-500 dark:text-teal-400"
                             :href="route('cms.placements.supervisors')"
                             :current="request()->routeIs('cms.placements.supervisors')" wire:navigate>
-                            {{ __('Placement Supervisors') }}
+                            {{ __('Supervisors') }}
                         </flux:sidebar.item>
                     @endcan
 
@@ -343,7 +343,7 @@
                         <flux:sidebar.item icon="document-text" icon:class="text-sky-500 dark:text-sky-400"
                             :href="route('cms.placements.reports')" :current="request()->routeIs('cms.placements.reports')"
                             wire:navigate>
-                            {{ __('Supervision Reports') }}
+                            {{ __('Reports') }}
                         </flux:sidebar.item>
                     @endcan
 
@@ -360,12 +360,12 @@
 
             @if (config('modules.academic_projects'))
                 @canany(['projects.view', 'projects.manage_sessions', 'projects.supervise', 'projects.reports'])
-                    <flux:sidebar.group :heading="__('Academic Projects')" class="grid" expandable expanded="false">
+                    <flux:sidebar.group :heading="__('Projects')" class="grid" expandable expanded="false">
                     @can('projects.view')
                         <flux:sidebar.item icon="academic-cap" icon:class="text-indigo-500 dark:text-indigo-400"
                             :href="route('cms.projects.index')" :current="request()->routeIs('cms.projects.index') || request()->routeIs('cms.projects.show')"
                             wire:navigate>
-                            {{ __('Project Management') }}
+                            {{ __('Management') }}
                         </flux:sidebar.item>
                     @endcan
 
@@ -373,7 +373,7 @@
                         <flux:sidebar.item icon="calendar-date-range" icon:class="text-amber-500 dark:text-amber-400"
                             :href="route('cms.projects.sessions')" :current="request()->routeIs('cms.projects.sessions')"
                             wire:navigate>
-                            {{ __('Project Sessions') }}
+                            {{ __('Sessions') }}
                         </flux:sidebar.item>
                     @endcan
 
@@ -389,7 +389,7 @@
                         <flux:sidebar.item icon="document-text" icon:class="text-sky-500 dark:text-sky-400"
                             :href="route('cms.projects.reports')" :current="request()->routeIs('cms.projects.reports') || request()->routeIs('cms.projects.print-report')"
                             wire:navigate>
-                            {{ __('Project Reports') }}
+                            {{ __('Reports') }}
                         </flux:sidebar.item>
                     @endcan
                 </flux:sidebar.group>

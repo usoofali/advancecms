@@ -32,7 +32,7 @@ new #[Layout('layouts.app')] #[Title('Students')] class extends Component {
 
     public $filterBatch = '';
 
-    public $filterStatus = '';
+    public $filterStatus = 'active';
 
     public int|string|null $deletingId = null;
 

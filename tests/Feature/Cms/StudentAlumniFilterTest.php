@@ -25,6 +25,7 @@ it('filters alumni students whose level is greater than 300', function (): void 
         'program_id' => $program->id,
         'entry_level' => 100,
         'admission_year' => '2023',
+        'status' => 'active',
     ]);
 
     $student400 = Student::factory()->create([
@@ -32,6 +33,15 @@ it('filters alumni students whose level is greater than 300', function (): void 
         'program_id' => $program->id,
         'entry_level' => 400,
         'admission_year' => '2020',
+        'status' => 'active',
+    ]);
+
+    $graduatedStudent = Student::factory()->create([
+        'institution_id' => $institution->id,
+        'program_id' => $program->id,
+        'entry_level' => 100,
+        'admission_year' => '2023',
+        'status' => 'graduated',
     ]);
 
     $user = User::factory()
@@ -42,6 +52,9 @@ it('filters alumni students whose level is greater than 300', function (): void 
     $this->actingAs($user);
 
     Livewire::test('pages::cms.students.index')
+        ->assertSet('filterStatus', 'active')
+        ->assertSee($student100->matric_number, false)
+        ->assertDontSee($graduatedStudent->matric_number, false)
         ->set('filterLevel', 'alumni')
         ->assertSee($student400->matric_number, false)
         ->assertDontSee($student100->matric_number, false)

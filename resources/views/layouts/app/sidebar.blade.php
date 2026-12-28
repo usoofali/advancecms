@@ -501,13 +501,13 @@
             @endcanany
 
             @canany(['invoices.view', 'payments.view', 'payments.verify', 'invoices.view_personal'])
-                <flux:sidebar.group :heading="__('Finance')" class="grid" expandable expanded="false">
+                <flux:sidebar.group :heading="__('Finance & Invoicing')" class="grid" expandable expanded="false">
                     @can('invoices.view')
                         <flux:sidebar.item icon="banknotes" icon:class="text-emerald-500 dark:text-emerald-400"
                             :href="route('cms.invoices.index')"
                             :current="request()->routeIs('cms.invoices.index') || request()->routeIs('cms.invoices.create') || request()->routeIs('cms.invoices.edit') || request()->routeIs('cms.invoices.students')"
                             wire:navigate>
-                            {{ __('Invoice Management') }}
+                            {{ __('Invoices') }}
                         </flux:sidebar.item>
                     @endcan
 

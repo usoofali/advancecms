@@ -40,7 +40,7 @@ new #[Layout('layouts.app')] #[Title('Manage Student Invoices')] class extends C
 
     public function studentInvoices()
     {
-        $sessionYear = (int) explode('/', $this->invoice->academicSession->name)[0];
+        $session = $this->invoice->academicSession;
 
         return $this->invoice->studentInvoices()
             ->select('student_invoices.*')
@@ -60,11 +60,10 @@ new #[Layout('layouts.app')] #[Title('Manage Student Invoices')] class extends C
                 });
             })
             ->when($this->statusFilter !== 'all', fn($q) => $q->where('student_invoices.status', $this->statusFilter))
-            ->when($this->levelFilter !== 'all', function ($q) use ($sessionYear) {
-                $q->where(function ($qq) use ($sessionYear) {
-                    $qq->whereHas('student', function ($sq) use ($sessionYear) {
-                        $level = (int) $this->levelFilter;
-                        $sq->whereRaw('admission_year = ? - ((? - entry_level) / 100)', [$sessionYear, $level]);
+            ->when($this->levelFilter !== 'all' && $session, function ($q) use ($session) {
+                $q->where(function ($qq) use ($session) {
+                    $qq->whereHas('student', function ($sq) use ($session) {
+                        $sq->atLevel((int) $this->levelFilter, $session);
                     })->orWhere(function ($aqq) {
                         // For applicants, we might only support '100' level filtering since they aren't students yet
                         if ($this->levelFilter == '100') {
@@ -81,7 +80,7 @@ new #[Layout('layouts.app')] #[Title('Manage Student Invoices')] class extends C
 
     public function getSummary()
     {
-        $sessionYear = (int) explode('/', $this->invoice->academicSession->name)[0];
+        $session = $this->invoice->academicSession;
 
         $query = $this->invoice->studentInvoices()
             ->when($this->search, function ($q) {
@@ -97,11 +96,10 @@ new #[Layout('layouts.app')] #[Title('Manage Student Invoices')] class extends C
                 });
             })
             ->when($this->statusFilter !== 'all', fn($q) => $q->where('student_invoices.status', $this->statusFilter))
-            ->when($this->levelFilter !== 'all', function ($q) use ($sessionYear) {
-                $q->where(function ($qq) use ($sessionYear) {
-                    $qq->whereHas('student', function ($sq) use ($sessionYear) {
-                        $level = (int) $this->levelFilter;
-                        $sq->whereRaw('admission_year = ? - ((? - entry_level) / 100)', [$sessionYear, $level]);
+            ->when($this->levelFilter !== 'all' && $session, function ($q) use ($session) {
+                $q->where(function ($qq) use ($session) {
+                    $qq->whereHas('student', function ($sq) use ($session) {
+                        $sq->atLevel((int) $this->levelFilter, $session);
                     })->orWhere(function ($aqq) {
                         if ($this->levelFilter == '100') {
                             $aqq->whereNotNull('applicant_id');
@@ -206,7 +204,7 @@ new #[Layout('layouts.app')] #[Title('Manage Student Invoices')] class extends C
 
     public function exportCsv()
     {
-        $sessionYear = (int) explode('/', $this->invoice->academicSession->name)[0];
+        $session = $this->invoice->academicSession;
 
         $invoices = $this->invoice->studentInvoices()
             ->select('student_invoices.*')
@@ -226,11 +224,10 @@ new #[Layout('layouts.app')] #[Title('Manage Student Invoices')] class extends C
                 });
             })
             ->when($this->statusFilter !== 'all', fn($q) => $q->where('student_invoices.status', $this->statusFilter))
-            ->when($this->levelFilter !== 'all', function ($q) use ($sessionYear) {
-                $q->where(function ($qq) use ($sessionYear) {
-                    $qq->whereHas('student', function ($sq) use ($sessionYear) {
-                        $level = (int) $this->levelFilter;
-                        $sq->whereRaw('admission_year = ? - ((? - entry_level) / 100)', [$sessionYear, $level]);
+            ->when($this->levelFilter !== 'all' && $session, function ($q) use ($session) {
+                $q->where(function ($qq) use ($session) {
+                    $qq->whereHas('student', function ($sq) use ($session) {
+                        $sq->atLevel((int) $this->levelFilter, $session);
                     })->orWhere(function ($aqq) {
                         if ($this->levelFilter == '100') {
                             $aqq->whereNotNull('applicant_id');
@@ -250,7 +247,7 @@ new #[Layout('layouts.app')] #[Title('Manage Student Invoices')] class extends C
             'Content-Disposition' => "attachment; filename=\"$filename\"",
         ];
 
-        $callback = function () use ($invoices) {
+        $callback = function () use ($invoices, $session) {
             $file = fopen('php://output', 'w');
             fputcsv($file, ['Student Name', 'Matric Number', 'Program', 'Level', 'Invoiced (NGN)', 'Paid (NGN)', 'Balance (NGN)', 'Status']);
 
@@ -259,7 +256,7 @@ new #[Layout('layouts.app')] #[Title('Manage Student Invoices')] class extends C
                     $row->student ? $row->student->full_name : $row->applicant->full_name,
                     $row->student ? $row->student->matric_number : $row->applicant->application_number,
                     $row->student ? $row->student->program?->name : $row->applicant->program?->name,
-                    $row->student ? $row->student->currentLevel($this->invoice->academicSession) : '100 (Applicant)',
+                    $row->student ? ($session ? ($row->student->levelInSession($session) ?? 'N/A') : 'N/A') : '100 (Applicant)',
                     $row->total_amount,
                     $row->amount_paid,
                     $row->balance,

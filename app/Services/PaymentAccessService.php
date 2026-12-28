@@ -108,6 +108,12 @@ class PaymentAccessService
      */
     protected function getMissingRequiredInvoices(Student $student, AcademicSession $session, ?Semester $semester, string $flagColumn): Collection
     {
+        if (! $student->isEligibleForSessionRegistration($session)) {
+            return collect();
+        }
+
+        $sessionLevel = $student->levelInSession($session);
+
         // 1. Check if there are ANY invoice templates flagged for this context/session/semester
         // that apply to this student (matching program/level etc.)
         $applicableInvoices = Invoice::where($flagColumn, true)
@@ -124,9 +130,9 @@ class PaymentAccessService
                 $q->whereNull('program_id')
                     ->orWhere('program_id', $student->program_id);
             })
-            ->where(function ($q) use ($student, $session) {
+            ->where(function ($q) use ($sessionLevel) {
                 $q->whereNull('level')
-                    ->orWhere('level', (string) $student->currentLevel($session));
+                    ->orWhere('level', (string) $sessionLevel);
             })
             ->get();
 

@@ -40,7 +40,7 @@ new #[Layout('layouts.guest')] #[Title('Invoice Report')] class extends Componen
 
     public function studentInvoices()
     {
-        $sessionYear = (int) explode('/', $this->invoice->academicSession->name)[0];
+        $session = $this->invoice->academicSession;
 
         return $this->invoice->studentInvoices()
             ->with(['student', 'student.program', 'applicant', 'applicant.program', 'invoice', 'invoice.academicSession'])
@@ -57,11 +57,10 @@ new #[Layout('layouts.guest')] #[Title('Invoice Report')] class extends Componen
                 });
             })
             ->when($this->status !== 'all', fn ($q) => $q->where('student_invoices.status', $this->status))
-            ->when($this->level !== 'all', function ($q) use ($sessionYear) {
-                $q->where(function ($qq) use ($sessionYear) {
-                    $qq->whereHas('student', function ($sq) use ($sessionYear) {
-                        $level = (int) $this->level;
-                        $sq->whereRaw('admission_year = ? - ((? - entry_level) / 100)', [$sessionYear, $level]);
+            ->when($this->level !== 'all' && $session, function ($q) use ($session) {
+                $q->where(function ($qq) use ($session) {
+                    $qq->whereHas('student', function ($sq) use ($session) {
+                        $sq->atLevel((int) $this->level, $session);
                     })->orWhere(function ($aqq) {
                         if ($this->level == '100') {
                             $aqq->whereNotNull('applicant_id');
@@ -177,7 +176,12 @@ new #[Layout('layouts.guest')] #[Title('Invoice Report')] class extends Componen
                     </td>
                     <td class="py-1 px-1 leading-tight">
                         <p>{{ $item->student ? ($item->student->program?->acronym ?? Str::limit($item->student->program?->name, 20)) : ($item->applicant->program?->acronym ?? Str::limit($item->applicant->program?->name, 20)) }}</p>
-                        <p class="text-zinc-500">{{ $item->student ? $item->student->currentLevel($item->invoice->academicSession) . 'L' : 'Applicant' }}</p>
+                        @php
+                            $itemLevel = ($item->student && $item->invoice?->academicSession)
+                                ? $item->student->levelInSession($item->invoice->academicSession)
+                                : null;
+                        @endphp
+                        <p class="text-zinc-500">{{ $item->student ? ($itemLevel ? $itemLevel.'L' : 'N/A') : 'Applicant' }}</p>
                     </td>
                     <td class="py-1 px-1 text-right">₦{{ number_format($item->total_amount, 2) }}</td>
                     <td class="py-1 px-1 text-right">₦{{ number_format($item->amount_paid, 2) }}</td>

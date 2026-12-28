@@ -36,10 +36,16 @@ class StudentInvoiceService
             return false;
         }
 
-        // 5. Level Check (Optional)
+        // 5. Session Enrollment & Program Duration Check (Mandatory)
+        $session = $invoice->academicSession;
+        if (! $session || ! $student->isEligibleForSessionRegistration($session)) {
+            return false;
+        }
+
+        // 6. Level Check (Optional)
         if ($invoice->level) {
-            $currentLevel = $student->currentLevel($invoice->academicSession);
-            if ((string) $currentLevel !== $invoice->level) {
+            $sessionLevel = $student->levelInSession($session);
+            if ($sessionLevel === null || (string) $sessionLevel !== (string) $invoice->level) {
                 return false;
             }
         }
@@ -128,10 +134,13 @@ class StudentInvoiceService
     public function forceGenerate(Invoice $invoice, string $levelTarget = 'all'): int
     {
         $session = $invoice->academicSession;
-        $sessionYear = (int) explode('/', $session->name)[0];
+        if (! $session) {
+            return 0;
+        }
 
-        // 1. Build a query of students who belong to the invoice's department
+        // 1. Build a query of students enrolled in this session who belong to the invoice's department
         $query = Student::where('institution_id', $invoice->institution_id)
+            ->enrolledInSession($session)
             ->whereHas('program', function ($q) use ($invoice) {
                 $q->where('department_id', $invoice->department_id);
                 if ($invoice->program_id) {
@@ -140,16 +149,10 @@ class StudentInvoiceService
             });
 
         // 2. Filter by Level Target (All or specific level)
-        // If the invoice template itself mandates a level, that overrides the "All" choice,
-        // though typically `isEligible` would catch that later. We'll enforce the UI choice here.
         if ($levelTarget !== 'all') {
-            $level = (int) $levelTarget;
-            // admission_year = sessionYear - ((Level - entry_level) / 100)
-            $query->whereRaw('admission_year = ? - ((? - entry_level) / 100)', [$sessionYear, $level]);
+            $query->atLevel((int) $levelTarget, $session);
         } elseif ($invoice->level) {
-            // Unlikely condition in loop, but if the master invoice demands a level
-            $level = (int) $invoice->level;
-            $query->whereRaw('admission_year = ? - ((? - entry_level) / 100)', [$sessionYear, $level]);
+            $query->atLevel((int) $invoice->level, $session);
         }
 
         // 3. Exclude students who already have this invoice generated

@@ -310,25 +310,7 @@ new #[Layout('layouts.app')] #[Title('Students')] class extends Component {
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
             <flux:heading size="xl">{{ __('Students') }}</flux:heading>
-            <flux:subheading>
-                @php
-                    $activeFilters = [];
-                    if ($filterInstitution)
-                        $activeFilters[] = \App\Models\Institution::find($filterInstitution)?->name;
-                    if ($filterDepartment)
-                        $activeFilters[] = \App\Models\Department::find($filterDepartment)?->name;
-                    if ($filterProgram)
-                        $activeFilters[] = \App\Models\Program::find($filterProgram)?->name;
-                    if ($filterLevel)
-                        $activeFilters[] = "Level " . $filterLevel;
-                    if ($filterBatch)
-                        $activeFilters[] = "Batch " . $filterBatch;
-                    if ($filterStatus)
-                        $activeFilters[] = ucfirst($filterStatus);
-                    $filterText = !empty($activeFilters) ? implode(' / ', $activeFilters) : __('All student records');
-                @endphp
-                {{ $filterText }}
-            </flux:subheading>
+            <flux:subheading>{{ __('Manage student records') }}</flux:subheading>
         </div>
         <div class="flex flex-wrap items-center gap-2">
             <flux:button icon="printer" variant="ghost" target="_blank" :href="route('cms.students.print', [

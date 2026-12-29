@@ -46,6 +46,8 @@ test('students index defaults status filter to active and allows switching to ot
     Livewire::actingAs($user)
         ->test('pages::cms.students.index')
         ->assertSet('filterStatus', 'active')
+        ->assertSee('Manage student records')
+        ->assertDontSee($institution->name.' / Active')
         ->assertSee($activeStudent->matric_number, false)
         ->assertDontSee($graduatedStudent->matric_number, false)
         ->set('filterStatus', 'graduated')

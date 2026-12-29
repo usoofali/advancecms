@@ -75,12 +75,64 @@ document.addEventListener('livewire:init', () => {
     });
 });
 
+window.printWithTitle = function(title) {
+    const previousTitle = document.title;
+    if (title && String(title).trim() !== '') {
+        document.title = String(title).trim();
+    }
+
+    let restored = false;
+    const restore = () => {
+        if (restored) {
+            return;
+        }
+        restored = true;
+        document.title = previousTitle;
+        window.removeEventListener('afterprint', restore);
+    };
+
+    window.addEventListener('afterprint', restore);
+    window.print();
+    setTimeout(restore, 2500);
+};
+
+const syncImmediatePrintTitle = () => {
+    const immediateEl = document.querySelector('[data-print-title][data-print-title-immediate]');
+    const title = immediateEl?.getAttribute('data-print-title')?.trim();
+    if (title) {
+        document.title = title;
+    }
+};
+
+if (!window.__dynamicPrintListenersRegistered) {
+    window.__dynamicPrintListenersRegistered = true;
+    let savedTitleBeforePrint = null;
+
+    window.addEventListener('beforeprint', () => {
+        const el = document.querySelector('[data-print-title]');
+        const title = el?.getAttribute('data-print-title')?.trim();
+        if (title && document.title !== title) {
+            savedTitleBeforePrint = document.title;
+            document.title = title;
+        }
+    });
+
+    window.addEventListener('afterprint', () => {
+        if (savedTitleBeforePrint !== null) {
+            document.title = savedTitleBeforePrint;
+            savedTitleBeforePrint = null;
+        }
+    });
+}
+
 document.addEventListener('livewire:navigated', () => {
     window.initCbtApp();
     window.initIdCardPrintApp();
     window.initPercentSliders();
+    syncImmediatePrintTitle();
 });
 window.initCbtApp();
 window.initIdCardPrintApp();
 window.initPercentSliders();
+syncImmediatePrintTitle();
 

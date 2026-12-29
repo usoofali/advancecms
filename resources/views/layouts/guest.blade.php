@@ -3,13 +3,15 @@
 <head>
     @include('partials.head')
 </head>
-<body class="min-h-screen theme-textured-bg font-sans antialiased text-zinc-900 dark:text-zinc-100">
-    <div class="relative z-10 min-h-screen print:min-h-0 print:static">
+<body class="min-h-screen print:min-h-0 print:h-auto print:block theme-textured-bg font-sans antialiased text-zinc-900 dark:text-zinc-100">
+    <div class="relative z-10 min-h-screen print:min-h-0 print:h-auto print:static">
         {{ $slot }}
     </div>
 
     {{-- @include('components.partials.flash-alerts') --}}
-    @include('components.partials.livewire-notify-alerts')
+    <div class="print:hidden">
+        @include('components.partials.livewire-notify-alerts')
+    </div>
     @stack('scripts')
     @fluxScripts
 </body>

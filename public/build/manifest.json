@@ -4,12 +4,12 @@
     "name": "runtime-dom.esm-bundler"
   },
   "resources/css/app.css": {
-    "file": "assets/app-DQq2SF0P.css",
+    "file": "assets/app-Oc4nTNjm.css",
     "src": "resources/css/app.css",
     "isEntry": true
   },
   "resources/js/app.js": {
-    "file": "assets/app-DP8dlpgd.js",
+    "file": "assets/app-C4sZUNfw.js",
     "name": "app",
     "src": "resources/js/app.js",
     "isEntry": true,

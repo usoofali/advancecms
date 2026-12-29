@@ -157,11 +157,16 @@ new #[Layout('layouts.app')] #[Title('Transcript Manager')] class extends Compon
             'results' => $results,
             'cgpa' => $cgpa,
             'totalUnits' => $totalUnits,
+            'printFilename' => \App\Support\PrintFilename::make([
+                'Transcript',
+                $this->selectedStudent?->matric_number,
+                $this->selectedStudent?->full_name,
+            ], 'Academic-Transcript'),
         ];
     }
 }; ?>
 
-<div class="mx-auto max-w-5xl">
+<div class="mx-auto max-w-5xl" data-print-title="{{ $printFilename }}">
     <div class="mb-8 flex items-center justify-between print:hidden">
         <div>
             <flux:heading size="xl">{{ __('Transcript Manager') }}</flux:heading>
@@ -170,7 +175,7 @@ new #[Layout('layouts.app')] #[Title('Transcript Manager')] class extends Compon
 
         @if ($selectedStudent)
         @can('reports.generate')
-        <flux:button icon="printer" variant="primary" x-on:click="window.print()">
+        <flux:button icon="printer" variant="primary" onclick="window.printWithTitle({{ \Illuminate\Support\Js::from($printFilename) }})">
             {{ __('Print Transcript') }}
         </flux:button>
         @endcan

@@ -61,7 +61,16 @@ new #[Layout('layouts.guest')] #[Title('Print Admission PIN Cards')] class exten
     }
 }; ?>
 
-<div class="min-h-screen bg-zinc-100 text-zinc-900 pb-12 print:min-h-0 print:bg-white print:p-0">
+@php
+    $printFilename = \App\Support\PrintFilename::make([
+        'Admission-PINs',
+        $batch->batch_code,
+        $batch->title,
+        $onlyActive ? 'Active-Only' : null,
+    ], 'Admission-PINs');
+@endphp
+
+<div class="min-h-screen bg-zinc-100 text-zinc-900 pb-12 print:min-h-0 print:bg-white print:p-0" data-print-title="{{ $printFilename }}" data-print-title-immediate>
     {{-- Screen Toolbar --}}
     <div class="print:hidden sticky top-0 z-30 mb-6 border-b border-zinc-200 bg-white/95 backdrop-blur-md">
         <div class="max-w-5xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -80,7 +89,7 @@ new #[Layout('layouts.guest')] #[Title('Print Admission PIN Cards')] class exten
                 <flux:button variant="outline" icon="check-circle" wire:click="markPrinted" wire:loading.attr="disabled">
                     {{ __('Mark as Printed') }}
                 </flux:button>
-                <flux:button variant="primary" icon="printer" onclick="window.print()">
+                <flux:button variant="primary" icon="printer" onclick="window.printWithTitle({{ \Illuminate\Support\Js::from($printFilename) }})">
                     {{ __('Print / Save PDF') }}
                 </flux:button>
             </div>

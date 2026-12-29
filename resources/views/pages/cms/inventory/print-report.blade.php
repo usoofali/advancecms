@@ -88,11 +88,21 @@ new #[Layout('layouts.guest')] #[Title('Stock Sheet')] class extends Component
     }
 }; ?>
 
-<div class="max-w-5xl mx-auto p-6 sm:p-8 bg-white text-gray-900 min-h-screen">
+@php
+    $printFilename = \App\Support\PrintFilename::make([
+        'Inventory-Report',
+        $location?->name,
+        $category?->name,
+        $classification ? ucfirst($classification) : null,
+        $stock_filter && $stock_filter !== 'all' ? $stock_filter : null,
+    ], 'Inventory-Report');
+@endphp
+
+<div class="max-w-5xl mx-auto p-6 sm:p-8 bg-white text-gray-900 min-h-screen" data-print-title="{{ $printFilename }}" data-print-title-immediate>
     {{-- Print Action Bar --}}
     <div class="flex items-center justify-between mb-6 print:hidden">
         <a href="{{ route('cms.inventory.reports') }}" class="text-xs font-semibold text-gray-600 hover:text-gray-900">&larr; Back to Stock Reports</a>
-        <button onclick="window.print()" class="px-4 py-2 bg-gray-900 text-white text-xs font-bold rounded-lg hover:bg-gray-800 cursor-pointer">
+        <button onclick="window.printWithTitle({{ \Illuminate\Support\Js::from($printFilename) }})" class="px-4 py-2 bg-gray-900 text-white text-xs font-bold rounded-lg hover:bg-gray-800 cursor-pointer">
             Print Stock Sheet
         </button>
     </div>

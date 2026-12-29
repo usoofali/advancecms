@@ -57,7 +57,17 @@ new #[Layout('layouts.app')] #[Title('Payslips')] class extends Component
     }
 }; ?>
 
-<div class="flex h-full w-full flex-1 flex-col gap-6">
+@php
+    $payslipStaff = $selectedItem?->staff ?? $staff;
+    $printFilename = \App\Support\PrintFilename::make([
+        'Payslip',
+        $payslipStaff?->staff_number,
+        $payslipStaff ? trim($payslipStaff->first_name.' '.$payslipStaff->last_name) : null,
+        $selectedItem?->run?->title,
+    ], 'Payslip');
+@endphp
+
+<div class="flex h-full w-full flex-1 flex-col gap-6 print:block print:h-auto print:gap-0" data-print-title="{{ $printFilename }}">
     @if($selectedItem)
         {{-- Print Action Bar --}}
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 print:hidden">
@@ -73,7 +83,7 @@ new #[Layout('layouts.app')] #[Title('Payslips')] class extends Component
                 @endif
             </div>
 
-            <flux:button variant="primary" icon="printer" onclick="window.print()">
+            <flux:button variant="primary" icon="printer" onclick="window.printWithTitle({{ \Illuminate\Support\Js::from($printFilename) }})">
                 {{ __('Print Payslip') }}
             </flux:button>
         </div>

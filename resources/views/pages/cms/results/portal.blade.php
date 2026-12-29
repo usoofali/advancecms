@@ -167,11 +167,18 @@ new #[Layout('layouts.app')] #[Title('My Academic Results')] class extends Compo
             'accessMap' => $accessMap,
             'isProgramResultsLocked' => $isProgramResultsLocked,
             'isStudentView' => $isStudentView,
+            'printFilename' => \App\Support\PrintFilename::make([
+                'Result-Slip',
+                $this->student?->matric_number,
+                $this->student?->full_name,
+                $this->filterSession ? AcademicSession::find($this->filterSession)?->name : null,
+                $this->filterSemester ? (($sem = Semester::find($this->filterSemester)) ? ucfirst($sem->name).'-Semester' : null) : null,
+            ], 'Result-Slip'),
         ];
     }
 }; ?>
 
-<div class="mx-auto max-w-5xl space-y-8">
+<div class="mx-auto max-w-5xl space-y-8 print:space-y-0 print:max-w-none print:m-0" data-print-title="{{ $printFilename }}">
 
     {{-- Header --}}
     <div class="flex items-center justify-between print:hidden">
@@ -180,7 +187,7 @@ new #[Layout('layouts.app')] #[Title('My Academic Results')] class extends Compo
             <flux:subheading>{{ __('Your academic performance and transcript summary') }}</flux:subheading>
         </div>
         <div>
-            <flux:button variant="primary" icon="printer" onclick="window.print()">
+            <flux:button variant="primary" icon="printer" onclick="window.printWithTitle({{ \Illuminate\Support\Js::from($printFilename) }})">
                 {{ __('Print Results') }}
             </flux:button>
         </div>
@@ -592,13 +599,23 @@ new #[Layout('layouts.app')] #[Title('My Academic Results')] class extends Compo
             background: transparent !important;
         }
 
-        /* Prevent page breaks inside cards/tables */
+        @page {
+            size: A4 portrait;
+            margin: 8mm;
+        }
+
+        /* Allow multi-row tables to start on page 1 instead of jumping whole table to page 2 */
         table {
-            page-break-inside: avoid;
+            page-break-inside: auto;
+        }
+
+        thead {
+            display: table-header-group;
         }
 
         tr {
             page-break-inside: avoid;
+            break-inside: avoid;
             page-break-after: auto;
         }
 

@@ -156,11 +156,18 @@ new #[Layout('layouts.app')] #[Title('Examination Card')] class extends Componen
             'cbtPin' => $cbtPin,
             'examOfficerSignature' => $examOfficerSignature,
             'isPinUnlocked' => $isPinUnlocked,
+            'printFilename' => \App\Support\PrintFilename::make([
+                'Exam-Card',
+                $this->student?->matric_number,
+                $this->student?->full_name,
+                $session?->name,
+                $semester ? ucfirst($semester->name).'-Semester' : null,
+            ], 'Exam-Card'),
         ];
     }
 }; ?>
 
-<div class="mx-auto max-w-4xl space-y-6">
+<div class="mx-auto max-w-4xl space-y-6 print:space-y-0 print:max-w-none print:m-0" data-print-title="{{ $printFilename }}">
     {{-- Filter UI (Hidden in Print) --}}
     <flux:card class="print:hidden space-y-6">
         <flux:heading size="lg">{{ __('Examination Card Generation') }}</flux:heading>
@@ -183,7 +190,7 @@ new #[Layout('layouts.app')] #[Title('Examination Card')] class extends Componen
         @if ($student && $session_id && $semester_id)
             <div class="flex justify-end pt-4 border-t border-zinc-100 dark:border-zinc-800">
                 @can('registrations.print_exam_card')
-                    <flux:button icon="printer" variant="primary" onclick="window.print()">
+                    <flux:button icon="printer" variant="primary" onclick="window.printWithTitle({{ \Illuminate\Support\Js::from($printFilename) }})">
                         {{ __('Print Examination Card') }}
                     </flux:button>
                 @endcan
@@ -195,7 +202,7 @@ new #[Layout('layouts.app')] #[Title('Examination Card')] class extends Componen
         @if ($canAccess)
             {{-- Printable Card --}}
             <div
-                class="bg-white dark:bg-zinc-900 border-2 border-zinc-300 dark:border-zinc-700 p-4 sm:p-6 shadow-sm rounded-xl print:shadow-none print:m-0 print:border-2 print:border-black print:rounded-none">
+                class="bg-white dark:bg-zinc-900 border-2 border-zinc-300 dark:border-zinc-700 p-4 sm:p-6 shadow-sm rounded-xl print:shadow-none print:m-0 print:mt-0 print:p-3 print:border-2 print:border-black print:rounded-none">
 
                 {{-- Card Header & Branding --}}
                 <div class="flex items-center justify-between border-b-2 border-black pb-2 mb-4">

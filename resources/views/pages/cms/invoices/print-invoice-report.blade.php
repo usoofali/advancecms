@@ -79,7 +79,18 @@ new #[Layout('layouts.guest')] #[Title('Invoice Report')] class extends Componen
 };
 ?>
 
-<div class="p-8 bg-white min-h-screen text-zinc-900 font-sans">
+@php
+    $printFilename = \App\Support\PrintFilename::make([
+        'Invoice-Report',
+        $invoice->title,
+        $invoice->academicSession?->name,
+        $level !== 'all' ? $level.'L' : null,
+        $status !== 'all' ? ucfirst($status) : null,
+        trim($search) !== '' ? 'Search-'.$search : null,
+    ], 'Invoice-Report');
+@endphp
+
+<div class="p-8 bg-white min-h-screen text-zinc-900 font-sans" data-print-title="{{ $printFilename }}" data-print-title-immediate>
     {{-- Branding & Controls --}}
     <div class="flex items-center justify-between border-b-2 border-zinc-200 pb-6 mb-6">
         <div class="flex items-center gap-6">
@@ -107,7 +118,7 @@ new #[Layout('layouts.guest')] #[Title('Invoice Report')] class extends Componen
         
         <div class="flex items-center gap-2 print:hidden">
             <flux:button variant="ghost" size="sm" icon="chevron-left" :href="route('cms.invoices.students', ['invoice' => $invoice->id])">Back to List</flux:button>
-            <flux:button variant="primary" size="sm" icon="printer" onclick="window.print()">Print Report</flux:button>
+            <flux:button variant="primary" size="sm" icon="printer" onclick="window.printWithTitle({{ \Illuminate\Support\Js::from($printFilename) }})">Print Report</flux:button>
         </div>
 
         <div class="hidden print:block text-right">

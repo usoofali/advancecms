@@ -348,11 +348,23 @@ new #[Layout('layouts.app')] #[Title('View Results')] class extends Component {
 
         $printSummary = $this->buildPrintFilterSummary();
 
+        $printFilename = \App\Support\PrintFilename::make([
+            'Results',
+            $this->filterActive($this->session_id) ? $sessions->firstWhere('id', (int) $this->session_id)?->name : null,
+            $this->filterActive($this->semester_id) ? (($semName = $semesters->firstWhere('id', (int) $this->semester_id)?->name) ? ucfirst($semName).'-Semester' : null) : null,
+            $this->filterActive($this->department_id) ? $departments->firstWhere('id', (int) $this->department_id)?->name : null,
+            $this->filterActive($this->program_id) ? (($prog = $programs->firstWhere('id', (int) $this->program_id)) ? ($prog->acronym ?: $prog->name) : null) : null,
+            $this->filterActive($this->level) ? $this->level.'L' : null,
+            $this->filterActive($this->course_id) ? $courses->firstWhere('id', (int) $this->course_id)?->course_code : null,
+            trim((string) $this->search) !== '' ? 'Search-'.$this->search : null,
+        ], 'Academic-Results');
+
         $resultsReady = $this->filterActive($this->session_id) && $this->filterActive($this->level);
 
         if (! $resultsReady) {
             return [
                 'printSummary' => $printSummary,
+                'printFilename' => $printFilename,
                 'resultsReady' => false,
                 'viewMode' => null,
                 'matrixPaginator' => null,
@@ -405,6 +417,7 @@ new #[Layout('layouts.app')] #[Title('View Results')] class extends Component {
 
             return [
                 'printSummary' => $printSummary,
+                'printFilename' => $printFilename,
                 'resultsReady' => true,
                 'viewMode' => 'course',
                 'matrixPaginator' => null,
@@ -456,18 +469,19 @@ new #[Layout('layouts.app')] #[Title('View Results')] class extends Component {
             'semesters' => $semesters,
             'courses' => $courses,
             'institutions' => $institutions,
+            'printFilename' => $printFilename,
         ];
     }
 }; ?>
 
-<div class="flex h-full w-full flex-1 flex-col gap-4">
+<div class="flex h-full w-full flex-1 flex-col gap-4" data-print-title="{{ $printFilename }}">
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
             <flux:heading size="xl">{{ __('Academic Results') }}</flux:heading>
             <flux:subheading>{{ __('Overview of all student results and grades') }}</flux:subheading>
         </div>
         <div class="flex flex-wrap items-center gap-2 no-print">
-            <flux:button variant="ghost" icon="printer" onclick="window.print()">
+            <flux:button variant="ghost" icon="printer" onclick="window.printWithTitle({{ \Illuminate\Support\Js::from($printFilename) }})">
                 {{ __('Print Results') }}
             </flux:button>
             @can('results.export')

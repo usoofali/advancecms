@@ -133,7 +133,15 @@ new #[Layout('layouts.app')] #[Title('My Allocations')] class extends Component 
                             </div>
                         </div>
                         <div class="flex items-center gap-2">
-                            <flux:button variant="ghost" size="sm" icon="printer" onclick="window.print()">
+                            @php
+                                $myAllocPrintTitle = \App\Support\PrintFilename::make([
+                                    'Course-Class-List',
+                                    $selectedAllocation->course?->course_code,
+                                    $selectedAllocation->academicSession?->name,
+                                    $selectedAllocation->semester ? ucfirst($selectedAllocation->semester->name).'-Semester' : null,
+                                ], 'Course-Class-List');
+                            @endphp
+                            <flux:button variant="ghost" size="sm" icon="printer" onclick="window.printWithTitle({{ \Illuminate\Support\Js::from($myAllocPrintTitle) }})" data-print-title="{{ $myAllocPrintTitle }}">
                                 {{ __('Print List') }}
                             </flux:button>
                             <flux:button variant="primary" size="sm" href="{{ route('cms.results.entry') }}" wire:navigate>

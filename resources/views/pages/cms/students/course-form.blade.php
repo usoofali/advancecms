@@ -115,11 +115,18 @@ new #[Layout('layouts.app')] #[Title('Course Form')] class extends Component
             'isBlockedByPayment' => $isBlockedByPayment,
             'missingInvoices' => $missingInvoices,
             'academicSecretarySignature' => $academicSecretarySignature,
+            'printFilename' => \App\Support\PrintFilename::make([
+                'Course-Form',
+                $this->student?->matric_number,
+                $this->student?->full_name,
+                $session?->name,
+                $semester ? ucfirst($semester->name).'-Semester' : null,
+            ], 'Course-Form'),
         ];
     }
 }; ?>
 
-<div class="mx-auto max-w-4xl space-y-6">
+<div class="mx-auto max-w-4xl space-y-6 print:space-y-0 print:max-w-none print:m-0" data-print-title="{{ $printFilename }}">
     {{-- Filter UI (Hidden in Print) --}}
     <flux:card class="print:hidden space-y-6">
         <flux:heading size="lg">{{ __('Course Registration Form') }}</flux:heading>
@@ -142,7 +149,7 @@ new #[Layout('layouts.app')] #[Title('Course Form')] class extends Component
         @if ($student && $session_id && $semester_id && !$isBlockedByPayment)
         <div class="flex justify-end">
             @can('registrations.print_form')
-                <flux:button icon="printer" variant="primary" onclick="window.print()">
+                <flux:button icon="printer" variant="primary" onclick="window.printWithTitle({{ \Illuminate\Support\Js::from($printFilename) }})">
                     {{ __('Print Course Form') }}
                 </flux:button>
             @endcan
@@ -328,8 +335,8 @@ new #[Layout('layouts.app')] #[Title('Course Form')] class extends Component
             }
 
             @page {
-                margin: 1cm;
-                size: portrait;
+                margin: 6mm;
+                size: A4 portrait;
             }
         }
     </style>

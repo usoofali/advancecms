@@ -826,7 +826,16 @@ new #[Layout('layouts.app')] #[Title('Examination Results Review')] class extend
     }
 }; ?>
 
-<div class="p-6">
+@php
+    $printFilename = \App\Support\PrintFilename::make([
+        'CBT-Results',
+        $currentSession?->name,
+        $currentExam?->course?->course_code,
+        $currentExam?->title,
+    ], 'CBT-Results');
+@endphp
+
+<div class="p-6" data-print-title="{{ $printFilename }}">
     <div class="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-8 no-print">
         <div>
             <flux:heading size="xl">{{ __('Results & Analytics') }}</flux:heading>
@@ -834,7 +843,7 @@ new #[Layout('layouts.app')] #[Title('Examination Results Review')] class extend
         </div>
 
         <div class="flex flex-wrap items-center gap-3">
-            <flux:button icon="printer" variant="subtle" onclick="window.print()">{{ __('Print Report') }}</flux:button>
+            <flux:button icon="printer" variant="subtle" onclick="window.printWithTitle({{ \Illuminate\Support\Js::from($printFilename) }})">{{ __('Print Report') }}</flux:button>
 
             @if($filter_exam_id)
                 @can('cbt_results.mass_action')

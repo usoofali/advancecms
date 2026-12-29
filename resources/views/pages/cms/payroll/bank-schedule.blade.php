@@ -79,7 +79,15 @@ new #[Layout('layouts.app')] #[Title('Bank Payment Schedule')] class extends Com
     }
 }; ?>
 
-<div class="flex h-full w-full flex-1 flex-col gap-6">
+@php
+    $printFilename = \App\Support\PrintFilename::make([
+        'Bank-Schedule',
+        $run->title,
+        $run->institution?->acronym ?: $run->institution?->name,
+    ], 'Bank-Schedule');
+@endphp
+
+<div class="flex h-full w-full flex-1 flex-col gap-6" data-print-title="{{ $printFilename }}">
     {{-- Header --}}
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 print:hidden">
         <div>
@@ -94,7 +102,7 @@ new #[Layout('layouts.app')] #[Title('Bank Payment Schedule')] class extends Com
             <flux:button variant="ghost" icon="arrow-down-tray" wire:click="exportCsv">
                 {{ __('Export CSV') }}
             </flux:button>
-            <flux:button variant="primary" icon="printer" onclick="window.print()">
+            <flux:button variant="primary" icon="printer" onclick="window.printWithTitle({{ \Illuminate\Support\Js::from($printFilename) }})">
                 {{ __('Print Schedule') }}
             </flux:button>
         </div>

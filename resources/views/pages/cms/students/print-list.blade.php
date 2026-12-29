@@ -54,8 +54,10 @@ new #[Layout('layouts.guest')] #[Title('Print Student List')] class extends Comp
             ->when($this->level, function ($q) use ($activeSession) {
                 if ($this->level === 'alumni') {
                     if ($activeSession) {
-                        return $q->whereRaw("entry_level + (CAST(SUBSTRING_INDEX(?, '/', 1) AS SIGNED) - CAST(admission_year AS SIGNED)) * 100 > 300", [
-                            $activeSession->name,
+                        $startYear = Student::sessionStartYear($activeSession);
+
+                        return $q->whereRaw('entry_level + (CAST(? AS SIGNED) - CAST(admission_year AS SIGNED)) * 100 > 300', [
+                            $startYear,
                         ]);
                     }
 
@@ -63,10 +65,7 @@ new #[Layout('layouts.guest')] #[Title('Print Student List')] class extends Comp
                 }
 
                 if ($activeSession) {
-                    return $q->whereRaw("entry_level + (CAST(SUBSTRING_INDEX(?, '/', 1) AS SIGNED) - CAST(admission_year AS SIGNED)) * 100 = ?", [
-                        $activeSession->name,
-                        $this->level,
-                    ]);
+                    return $q->atLevel($this->level, $activeSession);
                 }
 
                 return $q->where('entry_level', $this->level);
@@ -114,10 +113,28 @@ new #[Layout('layouts.guest')] #[Title('Print Student List')] class extends Comp
 
         return ! empty($parts) ? implode(' - ', $parts) : 'All Students';
     }
+    public function getPrintFilename(): string
+    {
+        $program = $this->program_id ? Program::find($this->program_id) : null;
+        $department = $this->department_id ? Department::find($this->department_id) : null;
+
+        return \App\Support\PrintFilename::make([
+            'Students-List',
+            $this->institution?->acronym ?: $this->institution?->name,
+            $department?->name,
+            $program ? ($program->acronym ?: $program->name) : null,
+            $this->level ? ($this->level === 'alumni' ? 'Alumni' : $this->level.'L') : null,
+            $this->batch ? 'Batch-'.$this->batch : null,
+            $this->status ? ucfirst($this->status) : null,
+            trim($this->search) !== '' ? 'Search-'.$this->search : null,
+        ], 'Students-List');
+    }
 };
 ?>
 
-<div class="p-8 bg-white min-h-screen">
+@php $printFilename = $this->getPrintFilename(); @endphp
+
+<div class="p-8 bg-white min-h-screen" data-print-title="{{ $printFilename }}" data-print-title-immediate>
     <div class="flex flex-col items-center mb-8 border-b-2 border-black pb-4 text-center">
         @if($this->institution?->logo_path)
             <img src="{{ asset('storage/' . $this->institution->logo_path) }}" class="h-20 w-20 object-contain mb-4" alt="Institution Logo">
@@ -195,6 +212,6 @@ new #[Layout('layouts.guest')] #[Title('Print Student List')] class extends Comp
     </style>
 
     <div class="mt-10 no-print flex justify-center">
-        <flux:button variant="primary" icon="printer" onclick="window.print()">Print Report</flux:button>
+        <flux:button variant="primary" icon="printer" onclick="window.printWithTitle({{ \Illuminate\Support\Js::from($printFilename) }})">Print Report</flux:button>
     </div>
 </div>

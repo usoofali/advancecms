@@ -84,14 +84,24 @@ new #[Title('Print Supervision Report')] #[Layout('layouts.guest')] class extend
     }
 }; ?>
 
-<div class="bg-white text-slate-900 min-h-screen p-8 print:p-0">
+@php
+    $printFilename = \App\Support\PrintFilename::make([
+        'Placement-Report',
+        request('session') ? \App\Models\AcademicSession::find(request('session'))?->name : null,
+        request('dept') ? \App\Models\Department::find(request('dept'))?->name : null,
+        request('program') ? (($p = \App\Models\Program::find(request('program'))) ? ($p->acronym ?: $p->name) : null) : null,
+        request('level') ? request('level').'L' : null,
+    ], 'Placement-Report');
+@endphp
+
+<div class="bg-white text-slate-900 min-h-screen p-8 print:p-0" data-print-title="{{ $printFilename }}" data-print-title-immediate>
     <!-- Non-printable top bar -->
     <div class="print:hidden mb-6 flex justify-between items-center p-4 bg-slate-100 rounded-xl border border-slate-200">
         <div>
             <span class="font-bold text-slate-800">Supervision Report Print View</span>
             <p class="text-xs text-slate-500">Press Print to generate physical copy or export to PDF.</p>
         </div>
-        <flux:button onclick="window.print()" variant="primary" icon="printer">
+        <flux:button onclick="window.printWithTitle({{ \Illuminate\Support\Js::from($printFilename) }})" variant="primary" icon="printer">
             Print / Download PDF
         </flux:button>
     </div>

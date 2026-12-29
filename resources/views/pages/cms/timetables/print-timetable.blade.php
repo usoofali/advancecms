@@ -84,13 +84,25 @@ new #[Layout('layouts.guest')] #[Title('Print Lecture Timetable')] class extends
     }
 }; ?>
 
-<div class="min-h-screen bg-white p-4 sm:p-8 text-black print:min-h-0 print:p-0">
+@php
+    $printFilename = \App\Support\PrintFilename::make([
+        'Timetable',
+        $personal ? auth()->user()->name : null,
+        $sessionModel?->name,
+        $semesterModel ? ucfirst($semesterModel->name).'-Semester' : null,
+        $departmentModel?->name,
+        $programModel ? ($programModel->acronym ?: $programModel->name) : null,
+        $level ? $level.'L' : null,
+    ], 'Timetable');
+@endphp
+
+<div class="min-h-screen bg-white p-4 sm:p-8 text-black print:min-h-0 print:p-0" data-print-title="{{ $printFilename }}" data-print-title-immediate>
     <!-- Action Bar (Hidden when printing) -->
     <div class="mb-6 flex items-center justify-between border-b pb-4 print:hidden">
         <a href="javascript:history.back()" class="inline-flex items-center text-sm font-medium text-gray-600 hover:text-gray-900">
             &larr; Back
         </a>
-        <button onclick="window.print()" class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-indigo-500">
+        <button onclick="window.printWithTitle({{ \Illuminate\Support\Js::from($printFilename) }})" class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-indigo-500">
             Print Schedule
         </button>
     </div>

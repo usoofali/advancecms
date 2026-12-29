@@ -31,4 +31,14 @@ new #[Title('Admission Letter')] #[Layout('layouts.guest')] class extends Compon
     }
 }; ?>
 
-<x-admission-letter.sheet :letter="$letter" />
+@php
+    $printFilename = \App\Support\PrintFilename::make([
+        'Admission-Letter',
+        $student->matric_number,
+        $student->full_name,
+    ], 'Admission-Letter');
+@endphp
+
+<div data-print-title="{{ $printFilename }}" data-print-title-immediate>
+    <x-admission-letter.sheet :letter="$letter" :print-filename="$printFilename" />
+</div>

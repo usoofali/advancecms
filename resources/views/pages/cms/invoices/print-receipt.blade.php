@@ -20,7 +20,18 @@ new #[Layout('layouts.guest')] #[Title('Print Official Receipt')] class extends 
 };
 ?>
 
-<div class="p-4 bg-white min-h-screen">
+@php
+    $receiptStudent = $receipt->payment?->studentInvoice?->student;
+    $receiptApplicant = $receipt->payment?->studentInvoice?->applicant;
+    $printFilename = \App\Support\PrintFilename::make([
+        'Receipt',
+        $receipt->receipt_number,
+        $receiptStudent?->matric_number ?? $receiptApplicant?->application_number,
+        $receiptStudent?->full_name ?? $receiptApplicant?->full_name,
+    ], 'Official-Receipt');
+@endphp
+
+<div class="p-4 bg-white min-h-screen print:p-0 print:min-h-0 print:h-auto" data-print-title="{{ $printFilename }}" data-print-title-immediate>
     <div class="max-w-3xl mx-auto border-2 border-zinc-200 p-6 rounded-lg shadow-sm">
         <div class="flex flex-col items-center mb-4 border-b-2 border-black pb-4">
             @if($receipt->institution?->logo_url)
@@ -188,7 +199,7 @@ new #[Layout('layouts.guest')] #[Title('Print Official Receipt')] class extends 
     </style>
 
     <div class="mt-10 no-print flex justify-center gap-4">
-        <flux:button variant="primary" icon="printer" onclick="window.print()">Print Official Receipt</flux:button>
+        <flux:button variant="primary" icon="printer" onclick="window.printWithTitle({{ \Illuminate\Support\Js::from($printFilename) }})">Print Official Receipt</flux:button>
         <flux:button variant="ghost" onclick="window.history.back()">Go Back</flux:button>
     </div>
 </div>

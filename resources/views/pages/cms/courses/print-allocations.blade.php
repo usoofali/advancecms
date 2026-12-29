@@ -130,10 +130,28 @@ new #[Layout('layouts.guest')] #[Title('Print Course Allocations')] class extend
 
         return !empty($parts) ? implode(' | ', $parts) : 'ALL ALLOCATIONS';
     }
+    public function getPrintFilename(): string
+    {
+        $session = $this->hasSessionFilter() ? AcademicSession::find($this->session_id) : null;
+        $semester = $this->hasSemesterFilter() ? Semester::find($this->semester_id) : null;
+        $dept = (! empty($this->department_id) && $this->department_id !== 'null') ? Department::find($this->department_id) : null;
+        $prog = (! empty($this->program_id) && $this->program_id !== 'null') ? Program::find($this->program_id) : null;
+
+        return \App\Support\PrintFilename::make([
+            'Course-Allocations',
+            $session?->name,
+            $semester ? ucfirst($semester->name).'-Semester' : null,
+            $dept?->name,
+            $prog ? ($prog->acronym ?: $prog->name) : null,
+            $this->hasLevelFilter() ? $this->level.'L' : null,
+        ], 'Course-Allocations');
+    }
 };
 ?>
 
-<div class="p-8 bg-white min-h-screen text-black font-sans">
+@php $printFilename = $this->getPrintFilename(); @endphp
+
+<div class="p-8 bg-white min-h-screen text-black font-sans" data-print-title="{{ $printFilename }}" data-print-title-immediate>
     <div class="flex flex-col items-center mb-6 border-b-2 border-black pb-4 text-center">
         @if($this->institution?->logo_path)
             <img src="{{ asset('storage/' . $this->institution->logo_path) }}" class="h-20 w-20 object-contain mb-3" alt="Institution Logo">
@@ -263,7 +281,7 @@ new #[Layout('layouts.guest')] #[Title('Print Course Allocations')] class extend
     </style>
 
     <div class="mt-10 no-print flex justify-center gap-4">
-        <button onclick="window.print()" class="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg shadow-md transition-colors flex items-center gap-2">
+        <button onclick="window.printWithTitle({{ \Illuminate\Support\Js::from($printFilename) }})" class="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg shadow-md transition-colors flex items-center gap-2">
             <svg xmlns="http://www.w3.org/2000/svg" class="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H7a2 2 0 00-2 2v4h14z" />
             </svg>

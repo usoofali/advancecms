@@ -1,11 +1,19 @@
-<div class="p-8 bg-zinc-100 min-h-screen print:p-0 print:bg-white">
+@php
+    $printFilename = \App\Support\PrintFilename::make([
+        'ID-Cards',
+        isset($type) ? ucfirst((string) $type) : null,
+        count($items).'-Cards',
+    ], 'ID-Cards');
+@endphp
+
+<div class="p-8 bg-zinc-100 min-h-screen print:p-0 print:bg-white" data-print-title="{{ $printFilename }}" data-print-title-immediate>
     <div class="max-w-4xl mx-auto no-print mb-8 flex justify-between items-center">
         <div>
             <h1 class="text-2xl font-black text-zinc-900">{{ __('ID Card Print Preview') }}</h1>
             <p class="text-sm text-zinc-500">{{ count($items) }} {{ __('cards ready for printing') }}</p>
         </div>
         <div class="flex gap-4">
-            <button onclick="window.print()" class="px-6 py-2 bg-blue-600 text-white rounded-lg font-bold shadow-lg hover:bg-blue-700 transition-all flex items-center gap-2">
+            <button onclick="window.printWithTitle({{ \Illuminate\Support\Js::from($printFilename) }})" class="px-6 py-2 bg-blue-600 text-white rounded-lg font-bold shadow-lg hover:bg-blue-700 transition-all flex items-center gap-2">
                 <flux:icon.printer class="size-4" />
                 {{ __('Print Now') }}
             </button>

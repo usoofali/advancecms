@@ -115,11 +115,41 @@ select:focus[data-flux-control] {
         color-adjust: exact !important;
     }
 
-    /* Ensure clean white background and dark text for print */
+    /* Eliminate Flux CSS grid, min-h-screen (100vh), and screen padding that cause blank 2nd pages on mobile/desktop */
+    html,
     body {
+        display: block !important;
+        height: auto !important;
+        min-height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: visible !important;
         background-color: white !important;
         background-image: none !important;
         color: black !important;
+    }
+
+    [data-flux-main],
+    main {
+        display: block !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        min-height: 0 !important;
+        height: auto !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        overflow: visible !important;
+    }
+
+    [data-flux-sidebar],
+    [data-flux-header],
+    .no-print {
+        display: none !important;
+    }
+
+    .min-h-screen {
+        min-height: 0 !important;
+        height: auto !important;
     }
 
     .dark {

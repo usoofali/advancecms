@@ -48,7 +48,18 @@ new #[Layout('layouts.guest')] class extends Component {
 };
 ?>
 
-<div class="max-w-5xl mx-auto p-8 bg-white text-gray-900 min-h-screen">
+@php
+    $printFilename = \App\Support\PrintFilename::make([
+        'Project-Report',
+        $session?->title,
+        $department?->name,
+        $program ? ($program->acronym ?: $program->name) : null,
+        $supervisor ? trim($supervisor->first_name.' '.$supervisor->last_name) : null,
+        $status !== '' ? $status : null,
+    ], 'Project-Report');
+@endphp
+
+<div class="max-w-5xl mx-auto p-8 bg-white text-gray-900 min-h-screen" data-print-title="{{ $printFilename }}" data-print-title-immediate>
     <!-- Header -->
     <div class="text-center border-b pb-6 mb-6">
         <h1 class="text-2xl font-bold uppercase tracking-wide">{{ $institution?->name ?? config('app.name') }}</h1>

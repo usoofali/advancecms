@@ -23,13 +23,22 @@ new #[Layout('layouts.guest')] #[Title('Print QR Check-In Poster')] class extend
     }
 }; ?>
 
-<div class="min-h-screen pb-12 print:min-h-0 print:bg-white print:p-0">
+@php
+    $printFilename = \App\Support\PrintFilename::make([
+        'Attendance-QR-Poster',
+        $point->institution?->acronym ?: $point->institution?->name,
+        $point->department?->name,
+        $point->name,
+    ], 'Attendance-QR-Poster');
+@endphp
+
+<div class="min-h-screen pb-12 print:min-h-0 print:h-auto print:pb-0 print:bg-white print:p-0" data-print-title="{{ $printFilename }}" data-print-title-immediate>
     <div class="print:hidden sticky top-0 z-30 mb-6 border-b border-zinc-200/80 dark:border-zinc-800/80 bg-white/90 dark:bg-zinc-950/90 backdrop-blur-md">
         <div class="max-w-2xl mx-auto px-4 py-3 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
             <flux:button variant="ghost" icon="arrow-left" :href="route('cms.staff-attendance.manage', ['tab' => 'qr_points'])" wire:navigate class="w-full sm:w-auto justify-center">
                 {{ __('Back to QR Locations') }}
             </flux:button>
-            <flux:button variant="primary" icon="printer" onclick="window.print()" class="w-full sm:w-auto justify-center">
+            <flux:button variant="primary" icon="printer" onclick="window.printWithTitle({{ \Illuminate\Support\Js::from($printFilename) }})" class="w-full sm:w-auto justify-center">
                 {{ __('Print / Save Poster') }}
             </flux:button>
         </div>

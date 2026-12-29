@@ -50,7 +50,15 @@ new #[Layout('layouts.app')] #[Title('Departmental Payroll Summary')] class exte
     }
 }; ?>
 
-<div class="flex h-full w-full flex-1 flex-col gap-6">
+@php
+    $printFilename = \App\Support\PrintFilename::make([
+        'Payroll-Department-Summary',
+        $run->title,
+        $run->institution?->acronym ?: $run->institution?->name,
+    ], 'Payroll-Department-Summary');
+@endphp
+
+<div class="flex h-full w-full flex-1 flex-col gap-6" data-print-title="{{ $printFilename }}">
     {{-- Header --}}
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 print:hidden">
         <div>
@@ -62,7 +70,7 @@ new #[Layout('layouts.app')] #[Title('Departmental Payroll Summary')] class exte
             <flux:button variant="ghost" icon="arrow-left" :href="route('cms.payroll.runs', ['run_id' => $run->id])" wire:navigate>
                 {{ __('Back to Run') }}
             </flux:button>
-            <flux:button variant="primary" icon="printer" onclick="window.print()">
+            <flux:button variant="primary" icon="printer" onclick="window.printWithTitle({{ \Illuminate\Support\Js::from($printFilename) }})">
                 {{ __('Print Summary') }}
             </flux:button>
         </div>

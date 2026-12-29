@@ -5,7 +5,7 @@
     @include('partials.head')
 </head>
 
-<body class="min-h-screen theme-textured-bg antialiased text-zinc-900 dark:text-zinc-100">
+<body class="min-h-screen print:min-h-0 print:h-auto print:block theme-textured-bg antialiased text-zinc-900 dark:text-zinc-100">
     <flux:sidebar sticky collapsible="mobile"
         class="max-h-dvh overflow-hidden border-e border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 print:hidden">
         <flux:sidebar.header class="shrink-0">
@@ -783,7 +783,9 @@
 
     {{ $slot }}
 
-    @include('components.partials.livewire-notify-alerts')
+    <div class="print:hidden">
+        @include('components.partials.livewire-notify-alerts')
+    </div>
     @stack('scripts')
     @fluxScripts
 </body>

@@ -31,7 +31,16 @@ new #[Layout('layouts.guest')] #[Title('Print Official Invoice')] class extends 
 };
 ?>
 
-<div class="min-h-screen pb-12 print:min-h-0 print:bg-white print:p-0">
+@php
+    $printFilename = \App\Support\PrintFilename::make([
+        'Invoice',
+        $studentInvoice->invoice?->title,
+        $studentInvoice->student?->matric_number ?? $studentInvoice->applicant?->application_number,
+        $studentInvoice->student?->full_name ?? $studentInvoice->applicant?->full_name,
+    ], 'Invoice');
+@endphp
+
+<div class="min-h-screen pb-12 print:min-h-0 print:h-auto print:pb-0 print:bg-white print:p-0" data-print-title="{{ $printFilename }}" data-print-title-immediate>
     {{-- Screen Action Toolbar --}}
     <div class="no-print sticky top-0 z-30 mb-6 border-b border-zinc-200/80 dark:border-zinc-800/80 bg-white/90 dark:bg-zinc-950/90 backdrop-blur-md">
         <div class="max-w-3xl mx-auto px-4 py-3 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
@@ -53,7 +62,7 @@ new #[Layout('layouts.guest')] #[Title('Print Official Invoice')] class extends 
                 @endif
             @endauth
 
-            <flux:button variant="primary" icon="printer" onclick="window.print()" class="w-full sm:w-auto justify-center">
+            <flux:button variant="primary" icon="printer" onclick="window.printWithTitle({{ \Illuminate\Support\Js::from($printFilename) }})" class="w-full sm:w-auto justify-center">
                 {{ __('Print This Invoice') }}
             </flux:button>
         </div>
@@ -266,7 +275,7 @@ new #[Layout('layouts.guest')] #[Title('Print Official Invoice')] class extends 
     </style>
 
     <div class="mt-8 no-print flex flex-col sm:flex-row justify-center items-stretch sm:items-center gap-3 px-4">
-        <flux:button variant="primary" icon="printer" onclick="window.print()" class="w-full sm:w-auto justify-center">Print This Invoice</flux:button>
+        <flux:button variant="primary" icon="printer" onclick="window.printWithTitle({{ \Illuminate\Support\Js::from($printFilename) }})" class="w-full sm:w-auto justify-center">Print This Invoice</flux:button>
 
         @auth
             <flux:button variant="ghost" icon="arrow-left" href="{{ url()->previous() }}" class="w-full sm:w-auto justify-center">Go Back</flux:button>

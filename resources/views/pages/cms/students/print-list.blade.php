@@ -134,53 +134,53 @@ new #[Layout('layouts.guest')] #[Title('Print Student List')] class extends Comp
 
 @php $printFilename = $this->getPrintFilename(); @endphp
 
-<div class="p-8 bg-white min-h-screen" data-print-title="{{ $printFilename }}" data-print-title-immediate>
+<div class="p-8 bg-white text-zinc-900 min-h-screen print:p-0 print:min-h-0 print:h-auto" data-print-title="{{ $printFilename }}" data-print-title-immediate>
     <div class="flex flex-col items-center mb-8 border-b-2 border-black pb-4 text-center">
         @if($this->institution?->logo_path)
             <img src="{{ asset('storage/' . $this->institution->logo_path) }}" class="h-20 w-20 object-contain mb-4" alt="Institution Logo">
         @endif
-        <h1 class="text-2xl font-black uppercase tracking-tight">{{ $this->institution?->name ?? config('app.name') }}</h1>
-        <h2 class="text-lg font-bold uppercase tracking-widest text-zinc-600">Student Enrollment List</h2>
-        <div class="mt-2 text-sm font-medium">
+        <h1 class="text-2xl font-black uppercase tracking-tight text-black">{{ $this->institution?->name ?? config('app.name') }}</h1>
+        <h2 class="text-lg font-bold uppercase tracking-widest text-zinc-700">Student Enrollment List</h2>
+        <div class="mt-2 text-sm font-medium text-zinc-800">
             {{ $this->getHeader() }}
         </div>
-        <div class="mt-1 text-xs text-gray-500">
+        <div class="mt-1 text-xs text-zinc-600">
             Generated on: {{ now()->format('M d, Y H:i A') }}
         </div>
     </div>
 
-    <table class="w-full text-sm border-collapse border border-gray-300">
+    <table class="w-full text-sm border-collapse border border-zinc-400 text-zinc-900">
         <thead>
-            <tr class="bg-gray-100">
-                <th class="border border-gray-300 px-3 py-2 text-left">S/N</th>
-                <th class="border border-gray-300 px-3 py-2 text-left">Matric Number</th>
-                <th class="border border-gray-300 px-3 py-2 text-left">Full Name</th>
-                <th class="border border-gray-300 px-3 py-2 text-left">Program</th>
-                <th class="border border-gray-300 px-3 py-2 text-left">Level</th>
-                <th class="border border-gray-300 px-3 py-2 text-left">Batch</th>
-                <th class="border border-gray-300 px-3 py-2 text-left">Status</th>
+            <tr class="bg-zinc-100 text-zinc-900">
+                <th class="border border-zinc-400 px-3 py-2 text-left font-bold">S/N</th>
+                <th class="border border-zinc-400 px-3 py-2 text-left font-bold">Matric Number</th>
+                <th class="border border-zinc-400 px-3 py-2 text-left font-bold">Full Name</th>
+                <th class="border border-zinc-400 px-3 py-2 text-left font-bold">Program</th>
+                <th class="border border-zinc-400 px-3 py-2 text-left font-bold">Level</th>
+                <th class="border border-zinc-400 px-3 py-2 text-left font-bold">Batch</th>
+                <th class="border border-zinc-400 px-3 py-2 text-left font-bold">Status</th>
             </tr>
         </thead>
         <tbody>
             @foreach($this->students() as $index => $student)
-                <tr>
-                    <td class="border border-gray-300 px-3 py-2">{{ $index + 1 }}</td>
-                    <td class="border border-gray-300 px-3 py-2 font-mono uppercase font-bold">{{ $student->matric_number }}
+                <tr class="text-zinc-900">
+                    <td class="border border-zinc-400 px-3 py-2">{{ $index + 1 }}</td>
+                    <td class="border border-zinc-400 px-3 py-2 font-mono uppercase font-bold text-black">{{ $student->matric_number }}
                     </td>
-                    <td class="border border-gray-300 px-3 py-2 uppercase">{{ $student->full_name }}</td>
-                    <td class="border border-gray-300 px-3 py-2 uppercase text-xs">{{ $student->program->acronym }}</td>
-                    <td class="border border-gray-300 px-3 py-2">
+                    <td class="border border-zinc-400 px-3 py-2 uppercase">{{ $student->full_name }}</td>
+                    <td class="border border-zinc-400 px-3 py-2 uppercase text-xs">{{ $student->program->acronym }}</td>
+                    <td class="border border-zinc-400 px-3 py-2">
                         @php $activeSession = \App\Models\AcademicSession::where('status', 'active')->first(); @endphp
                         {{ $activeSession ? $student->currentLevel($activeSession) : $student->entry_level }}L
                     </td>
-                    <td class="border border-gray-300 px-3 py-2 uppercase font-medium">{{ $student->batch ? 'Batch ' . $student->batch : '-' }}</td>
-                    <td class="border border-gray-300 px-3 py-2 uppercase">{{ $student->status }}</td>
+                    <td class="border border-zinc-400 px-3 py-2 uppercase font-medium">{{ $student->batch ? 'Batch ' . $student->batch : '-' }}</td>
+                    <td class="border border-zinc-400 px-3 py-2 uppercase">{{ $student->status }}</td>
                 </tr>
             @endforeach
         </tbody>
     </table>
 
-    <div class="mt-8 pt-8 flex justify-between text-sm">
+    <div class="mt-8 pt-8 flex justify-between text-sm text-zinc-900">
         <div class="border-t border-black w-48 text-center pt-2 italic">Registrar Signature</div>
         <div class="border-t border-black w-48 text-center pt-2 italic">Date</div>
     </div>

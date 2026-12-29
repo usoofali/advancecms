@@ -31,7 +31,7 @@ new #[Layout('layouts.guest')] #[Title('Print Official Receipt')] class extends 
     ], 'Official-Receipt');
 @endphp
 
-<div class="p-4 bg-white min-h-screen print:p-0 print:min-h-0 print:h-auto" data-print-title="{{ $printFilename }}" data-print-title-immediate>
+<div class="p-4 bg-white text-zinc-900 min-h-screen print:p-0 print:min-h-0 print:h-auto" data-print-title="{{ $printFilename }}" data-print-title-immediate>
     <div class="max-w-3xl mx-auto border-2 border-zinc-200 p-6 rounded-lg shadow-sm">
         <div class="flex flex-col items-center mb-4 border-b-2 border-black pb-4">
             @if($receipt->institution?->logo_url)

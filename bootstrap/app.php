@@ -30,6 +30,32 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->respond(function (Response $response, Throwable $exception, Request $request) {
+            if (
+                $response->getStatusCode() === 405
+                && ($request->isMethod('GET') || $request->isMethod('HEAD'))
+                && ! $request->expectsJson()
+                && ! $request->hasHeader('X-Livewire')
+                && preg_match('#^livewire(?:-[a-z0-9]+)?/update$#i', $request->path()) === 1
+            ) {
+                $referer = $request->headers->get('referer');
+                $refererHost = is_string($referer) ? parse_url($referer, PHP_URL_HOST) : null;
+                $refererPath = is_string($referer) ? ltrim((string) parse_url($referer, PHP_URL_PATH), '/') : '';
+
+                if (
+                    is_string($referer)
+                    && $refererHost === $request->getHost()
+                    && preg_match('#^livewire(?:-[a-z0-9]+)?/update$#i', $refererPath) !== 1
+                ) {
+                    return redirect()->to($referer);
+                }
+
+                $fallbackUrl = auth()->check() && Route::has('dashboard')
+                    ? route('dashboard')
+                    : (Route::has('login') ? route('login') : url('/'));
+
+                return redirect($fallbackUrl);
+            }
+
             if ($response->getStatusCode() !== 419) {
                 return $response;
             }

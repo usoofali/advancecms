@@ -72,7 +72,7 @@ new #[Layout('layouts.guest')] #[Title('Print Student List')] class extends Comp
             })
             ->when($this->batch, function ($q) {
                 if ($this->batch === 'A') {
-                    $q->where(fn ($sq) => $sq->where('batch', 'A')->orWhereNull('batch'));
+                    $q->where(fn ($sq) => $sq->where('batch', 'A')->orWhereNull('batch')->orWhere('batch', ''));
                 } else {
                     $q->where('batch', $this->batch);
                 }
@@ -85,8 +85,53 @@ new #[Layout('layouts.guest')] #[Title('Print Student List')] class extends Comp
                         ->orWhere('matric_number', 'like', "%{$this->search}%");
                 });
             })
-            ->orderBy('matric_number')
-            ->get();
+            ->get()
+            ->sort(function (Student $a, Student $b): int {
+                $batchA = strtoupper(trim((string) ($a->batch ?? '')));
+                $batchB = strtoupper(trim((string) ($b->batch ?? '')));
+                $batchA = $batchA !== '' ? $batchA : 'A';
+                $batchB = $batchB !== '' ? $batchB : 'A';
+
+                if ($batchA !== $batchB) {
+                    return strcmp($batchA, $batchB);
+                }
+
+                [$prefixA, $serialA] = $this->parseMatricSortKey((string) $a->matric_number);
+                [$prefixB, $serialB] = $this->parseMatricSortKey((string) $b->matric_number);
+
+                $prefixComparison = strnatcasecmp($prefixA, $prefixB);
+                if ($prefixComparison !== 0) {
+                    return $prefixComparison;
+                }
+
+                if ($serialA !== $serialB) {
+                    return $serialA <=> $serialB;
+                }
+
+                $matricComparison = strnatcasecmp((string) $a->matric_number, (string) $b->matric_number);
+                if ($matricComparison !== 0) {
+                    return $matricComparison;
+                }
+
+                return $a->id <=> $b->id;
+            })
+            ->values();
+    }
+
+    /**
+     * Extract the matric prefix and trailing numeric serial number for natural numeric sorting.
+     *
+     * @return array{0: string, 1: int}
+     */
+    protected function parseMatricSortKey(string $matricNumber): array
+    {
+        $normalized = strtoupper(trim($matricNumber));
+
+        if (preg_match('/^(.*?)(\d+)(?:\/[A-Z]+)?$/', $normalized, $matches) === 1) {
+            return [$matches[1], (int) $matches[2]];
+        }
+
+        return [$normalized, PHP_INT_MAX];
     }
 
     public function getHeader()

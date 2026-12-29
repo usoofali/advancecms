@@ -170,3 +170,95 @@ test('students print list, results index, invoice report, and project report ren
         ->assertOk()
         ->assertSee('data-print-title="Project-Report_2025-2026-Projects_Community-Health_DCH_Completed"', false);
 });
+
+test('students print list sorts by batch then numeric serial and matric number', function (): void {
+    $this->seed(RbacSeeder::class);
+
+    $institution = Institution::factory()->create(['name' => 'College of Health', 'acronym' => 'COH']);
+    $department = Department::factory()->for($institution)->create(['name' => 'Community Health']);
+    $program = Program::factory()->for($institution)->for($department)->create([
+        'name' => 'Diploma in Community Health',
+        'acronym' => 'DCH',
+    ]);
+    AcademicSession::factory()->create(['name' => '2025/2026', 'status' => 'active']);
+
+    $adminRole = Role::where('role_name', 'Institutional Admin')->firstOrFail();
+    $admin = User::factory()->create(['institution_id' => $institution->id]);
+    $admin->roles()->sync([$adminRole->role_id]);
+
+    Student::$suppressEnrollmentNotification = true;
+
+    try {
+        $records = [
+            ['matric_number' => 'COH/DCH/2025/010/B', 'batch' => 'B', 'email' => 'b10@example.com'],
+            ['matric_number' => 'COH/DCH/2025/001/C', 'batch' => 'C', 'email' => 'c1@example.com'],
+            ['matric_number' => 'COH/DCH/2025/010', 'batch' => 'A', 'email' => 'a10@example.com'],
+            ['matric_number' => 'COH/DCH/2025/001/B', 'batch' => 'B', 'email' => 'b1@example.com'],
+            ['matric_number' => 'COH/DCH/2025/2', 'batch' => null, 'email' => 'a2@example.com'],
+            ['matric_number' => 'COH/DCH/2025/002/B', 'batch' => 'B', 'email' => 'b2@example.com'],
+            ['matric_number' => 'COH/DCH/2025/001', 'batch' => 'A', 'email' => 'a1@example.com'],
+        ];
+
+        foreach ($records as $record) {
+            Student::factory()->create([
+                'institution_id' => $institution->id,
+                'program_id' => $program->id,
+                'admission_year' => '2025',
+                'entry_level' => 100,
+                'status' => 'active',
+                ...$record,
+            ]);
+        }
+    } finally {
+        Student::$suppressEnrollmentNotification = false;
+    }
+
+    // All batches: Batch A (including null) first in serial order, then Batch B, then Batch C
+    $this->actingAs($admin)
+        ->get(route('cms.students.print', [
+            'institution_id' => $institution->id,
+            'program_id' => $program->id,
+        ]))
+        ->assertOk()
+        ->assertSeeInOrder([
+            'COH/DCH/2025/001',
+            'COH/DCH/2025/2',
+            'COH/DCH/2025/010',
+            'COH/DCH/2025/001/B',
+            'COH/DCH/2025/002/B',
+            'COH/DCH/2025/010/B',
+            'COH/DCH/2025/001/C',
+        ]);
+
+    // Specific batch (Batch B): only Batch B students sorted by serial/matric number
+    $this->actingAs($admin)
+        ->get(route('cms.students.print', [
+            'institution_id' => $institution->id,
+            'program_id' => $program->id,
+            'batch' => 'B',
+        ]))
+        ->assertOk()
+        ->assertSeeInOrder([
+            'COH/DCH/2025/001/B',
+            'COH/DCH/2025/002/B',
+            'COH/DCH/2025/010/B',
+        ])
+        ->assertDontSee('COH/DCH/2025/001<', false)
+        ->assertDontSee('COH/DCH/2025/001/C');
+
+    // Specific batch (Batch A): includes null and 'A', sorted by serial/matric number
+    $this->actingAs($admin)
+        ->get(route('cms.students.print', [
+            'institution_id' => $institution->id,
+            'program_id' => $program->id,
+            'batch' => 'A',
+        ]))
+        ->assertOk()
+        ->assertSeeInOrder([
+            'COH/DCH/2025/001',
+            'COH/DCH/2025/2',
+            'COH/DCH/2025/010',
+        ])
+        ->assertDontSee('COH/DCH/2025/001/B')
+        ->assertDontSee('COH/DCH/2025/001/C');
+});

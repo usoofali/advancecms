@@ -118,6 +118,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::livewire('students/registration', 'pages::cms.students.registration')->name('cms.students.registration')->middleware('can:registrations.view');
     Route::livewire('students/manage-registrations', 'pages::cms.students.manage-registrations')->name('cms.students.manage-registrations')->middleware('can:registration_status.update');
 
+    Route::middleware('can:registrations.bulk_print_exam_cards')->group(function () {
+        Route::livewire('students/exam-cards', 'pages::cms.students.bulk-exam-cards')->name('cms.students.bulk-exam-cards');
+        Route::livewire('students/exam-cards/print', 'pages::cms.students.print-bulk-exam-cards')->name('cms.students.bulk-exam-cards.print');
+    });
+
     Route::middleware('can:students.view_dept')->group(function () {
         Route::livewire('students', 'pages::cms.students.index')->name('cms.students.index');
         Route::livewire('alumni', 'pages::cms.alumni.index')->name('cms.alumni.index');

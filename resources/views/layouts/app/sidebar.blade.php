@@ -146,7 +146,7 @@
                 </flux:sidebar.group>
             @endcanany
 
-            @canany(['students.view_dept', 'registrations.view', 'registration_status.update', 'registrations.view_personal', 'registrations.print_form', 'registrations.print_exam_card', 'students.view_lecturers', 'placements.view_personal', 'projects.view_personal', 'id_cards.request'])
+            @canany(['students.view_dept', 'registrations.view', 'registration_status.update', 'registrations.view_personal', 'registrations.print_form', 'registrations.print_exam_card', 'registrations.bulk_print_exam_cards', 'students.view_lecturers', 'placements.view_personal', 'projects.view_personal', 'id_cards.request'])
                 <flux:sidebar.group :heading="__('Academics')" class="grid" expandable expanded="false">
                     @can('students.view_dept')
                         <flux:sidebar.item icon="users" icon:class="text-indigo-500 dark:text-indigo-400"
@@ -197,7 +197,15 @@
                         <flux:sidebar.item icon="identification" icon:class="text-purple-500 dark:text-purple-400"
                             :href="route('cms.students.exam-card')" :current="request()->routeIs('cms.students.exam-card')"
                             wire:navigate>
-                            {{ __('Examination Card') }}
+                            {{ __('Exam Card') }}
+                        </flux:sidebar.item>
+                    @endcan
+
+                    @can('registrations.bulk_print_exam_cards')
+                        <flux:sidebar.item icon="printer" icon:class="text-purple-500 dark:text-purple-400"
+                            :href="route('cms.students.bulk-exam-cards')"
+                            :current="request()->routeIs('cms.students.bulk-exam-cards*')" wire:navigate>
+                            {{ __('Bulk Exam Cards') }}
                         </flux:sidebar.item>
                     @endcan
 

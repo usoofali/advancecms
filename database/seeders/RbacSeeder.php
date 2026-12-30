@@ -109,6 +109,7 @@ class RbacSeeder extends Seeder
             'staff.import' => 'Bulk import staff records from CSV/Excel files',
             'registrations.print_form' => 'Print official student course registration forms',
             'registrations.print_exam_card' => 'Print official student examination cards',
+            'registrations.bulk_print_exam_cards' => 'Generate and bulk print examination cards for a class or filtered group of students',
             'invoices.view_personal' => 'View your own fee invoices, payment receipts, and balance',
             'students.view_lecturers' => 'View names and contact details of lecturers for your courses',
             'timetables.view_personal' => 'View your personal class timetable schedule',
@@ -253,7 +254,7 @@ class RbacSeeder extends Seeder
                         'cbt_sync.view', 'cbt_sync.manage_tokens', 'cbt_pin_access.manage',
                         'applications.notify', 'applications.print_letter', 'applications.print_receipt',
                         'students.change_status', 'students.export', 'students.import', 'staff.import',
-                        'registrations.print_form', 'registrations.print_exam_card',
+                        'registrations.print_form', 'registrations.print_exam_card', 'registrations.bulk_print_exam_cards',
                         'courses.allocate', 'courses.revoke_allocation', 'courses.export', 'courses.import',
                         'results.export', 'results.import', 'invoices.manage_students',
                         'placements.view', 'placements.organizations', 'placements.types', 'placements.manage', 'placements.supervisors', 'placements.supervise', 'placements.reports', 'placements.templates',
@@ -311,6 +312,7 @@ class RbacSeeder extends Seeder
                         'inventory.view', 'inventory_categories.view', 'inventory_items.view', 'inventory_locations.view', 'inventory.reconcile', 'inventory.reports',
                         'payroll.view_own_payslip',
                         'booklets.view', 'booklets.generate',
+                        'registrations.bulk_print_exam_cards',
                         'activity_logs.view', 'activity_logs.export',
                         'dashboard.view', 'id_cards.request',
                     ]
@@ -327,7 +329,7 @@ class RbacSeeder extends Seeder
                 'description' => 'Manage student registrations, transcripts, exam cards, and academic records',
                 'permissions' => array_merge(
                     $crud(['registrations']),
-                    ['reports.generate', 'attendance.view_history', 'attendance.manage', 'staff_attendance.view_own', 'staff_attendance.manage', 'cbt_data.sync', 'cbt_sync.view', 'cbt_sync.manage_tokens', 'cbt_results.view', 'cbt_results.review', 'students.change_status', 'registrations.print_form', 'registrations.print_exam_card', 'placements.reports', 'placements.view', 'projects.reports', 'projects.view', 'booklets.view', 'booklets.generate', 'dashboard.view', 'id_cards.request']
+                    ['reports.generate', 'attendance.view_history', 'attendance.manage', 'staff_attendance.view_own', 'staff_attendance.manage', 'cbt_data.sync', 'cbt_sync.view', 'cbt_sync.manage_tokens', 'cbt_results.view', 'cbt_results.review', 'students.change_status', 'registrations.print_form', 'registrations.print_exam_card', 'registrations.bulk_print_exam_cards', 'placements.reports', 'placements.view', 'projects.reports', 'projects.view', 'booklets.view', 'booklets.generate', 'dashboard.view', 'id_cards.request']
                 ),
             ],
             'Admission Officer' => [
@@ -352,6 +354,7 @@ class RbacSeeder extends Seeder
                         'cbt_sync.view', 'cbt_pin_access.manage', 'cbt_questions.import', 'cbt_questions.export', 'results.export', 'results.import',
                         'placements.reports',
                         'booklets.view', 'booklets.manage_templates', 'booklets.generate', 'booklets.delete',
+                        'registrations.print_exam_card', 'registrations.bulk_print_exam_cards',
                         'activity_logs.view', 'activity_logs.export',
                         'dashboard.view', 'id_cards.request',
                     ]

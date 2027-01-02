@@ -22,8 +22,6 @@ new #[Layout('layouts.app')] #[Title('Bank Accounts')] class extends Component
 
     public ?int $institution_id = null;
 
-    public string $label = '';
-
     public string $bank_name = '';
 
     public string $account_name = '';
@@ -67,7 +65,6 @@ new #[Layout('layouts.app')] #[Title('Bank Accounts')] class extends Component
         $this->institution_id = $user->hasRole('Super Admin')
             ? ($this->institutionFilter ?: Institution::query()->orderBy('name')->value('id'))
             : $user->institution_id;
-        $this->label = '';
         $this->bank_name = '';
         $this->account_name = '';
         $this->account_number = '';
@@ -86,7 +83,6 @@ new #[Layout('layouts.app')] #[Title('Bank Accounts')] class extends Component
         $this->resetValidation();
         $this->editingId = $account->id;
         $this->institution_id = (int) $account->institution_id;
-        $this->label = (string) ($account->label ?? '');
         $this->bank_name = $account->bank_name;
         $this->account_name = $account->account_name;
         $this->account_number = $account->account_number;
@@ -109,7 +105,6 @@ new #[Layout('layouts.app')] #[Title('Bank Accounts')] class extends Component
 
         $this->validate([
             'institution_id' => $isSuperAdmin ? ['required', 'integer', 'exists:institutions,id'] : ['nullable'],
-            'label' => ['nullable', 'string', 'max:120'],
             'bank_name' => ['required', 'string', 'max:255'],
             'account_name' => ['required', 'string', 'max:255'],
             'account_number' => ['required', 'string', 'max:30'],
@@ -125,7 +120,6 @@ new #[Layout('layouts.app')] #[Title('Bank Accounts')] class extends Component
 
         $payload = [
             'institution_id' => (int) $effectiveInstitutionId,
-            'label' => trim($this->label) !== '' ? trim($this->label) : null,
             'bank_name' => trim($this->bank_name),
             'account_name' => trim($this->account_name),
             'account_number' => trim($this->account_number),
@@ -276,8 +270,7 @@ new #[Layout('layouts.app')] #[Title('Bank Accounts')] class extends Component
             ->when(trim($this->search) !== '', function ($q): void {
                 $term = '%'.trim($this->search).'%';
                 $q->where(function ($sq) use ($term): void {
-                    $sq->where('label', 'like', $term)
-                        ->orWhere('bank_name', 'like', $term)
+                    $sq->where('bank_name', 'like', $term)
                         ->orWhere('account_name', 'like', $term)
                         ->orWhere('account_number', 'like', $term);
                 });
@@ -337,9 +330,6 @@ new #[Layout('layouts.app')] #[Title('Bank Accounts')] class extends Component
                                     {{ $account->is_active ? __('Active') : __('Inactive') }}
                                 </flux:badge>
                             </div>
-                            @if ($account->label)
-                                <div class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 break-words">{{ $account->label }}</div>
-                            @endif
                         </div>
 
                         @can('bank_accounts.manage')
@@ -400,7 +390,7 @@ new #[Layout('layouts.app')] #[Title('Bank Accounts')] class extends Component
             <table class="w-full text-sm text-left">
                 <thead>
                     <tr class="border-b border-zinc-200 dark:border-zinc-700 text-xs uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                        <th class="py-3 px-3">{{ __('Bank & Label') }}</th>
+                        <th class="py-3 px-3">{{ __('Bank Name') }}</th>
                         <th class="py-3 px-3">{{ __('Account Name') }}</th>
                         <th class="py-3 px-3">{{ __('Account Number') }}</th>
                         @if (auth()->user()->hasRole('Super Admin'))
@@ -423,9 +413,6 @@ new #[Layout('layouts.app')] #[Title('Bank Accounts')] class extends Component
                                         <flux:badge size="sm" color="emerald">{{ __('Default') }}</flux:badge>
                                     @endif
                                 </div>
-                                @if ($account->label)
-                                    <div class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">{{ $account->label }}</div>
-                                @endif
                             </td>
                             <td class="py-3 px-3 font-medium text-zinc-800 dark:text-zinc-200">
                                 {{ $account->account_name }}
@@ -509,12 +496,6 @@ new #[Layout('layouts.app')] #[Title('Bank Accounts')] class extends Component
                     <flux:error name="institution_id" />
                 </flux:field>
             @endif
-
-            <flux:field>
-                <flux:label>{{ __('Account Label (Optional)') }}</flux:label>
-                <flux:input wire:model="label" :placeholder="__('e.g. Tuition Account, Exam Fees Account')" />
-                <flux:error name="label" />
-            </flux:field>
 
             <flux:field>
                 <flux:label>{{ __('Bank Name') }}</flux:label>

@@ -49,9 +49,8 @@ class InstitutionBankAccount extends Model
 
     public function getDisplayLabelAttribute(): string
     {
-        $prefix = $this->label ? "[{$this->label}] " : '';
         $defaultSuffix = $this->is_default ? ' (Default)' : '';
 
-        return "{$prefix}{$this->bank_name} — {$this->account_number} ({$this->account_name}){$defaultSuffix}";
+        return "{$this->bank_name} — {$this->account_number} ({$this->account_name}){$defaultSuffix}";
     }
 }

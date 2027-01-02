@@ -14,6 +14,7 @@ new #[Layout('layouts.guest')] #[Title('Print Official Receipt')] class extends 
             'payment.studentInvoice.student.program',
             'payment.studentInvoice.applicant.program',
             'payment.studentInvoice.invoice.academicSession',
+            'payment.studentInvoice.invoice.bankAccount',
             'institution',
         ]);
     }
@@ -117,13 +118,13 @@ new #[Layout('layouts.guest')] #[Title('Print Official Receipt')] class extends 
                     <span
                         class="flex-1 font-mono text-zinc-700 uppercase text-xs">{{ $receipt->payment?->reference }}</span>
                 </div>
-                @if($receipt->payment?->studentInvoice?->invoice?->account_name)
-                    <div class="flex border-b border-zinc-100 pb-1 pt-1 bg-zinc-50">
-                        <span class="w-36 text-zinc-500 uppercase text-[10px] font-bold tracking-tight">Paid To:</span>
-                        <span class="flex-1 text-xs font-semibold">
-                            {{ $receipt->payment?->studentInvoice?->invoice?->bank_name }} |
-                            {{ $receipt->payment?->studentInvoice?->invoice?->account_name }} |
-                            {{ $receipt->payment?->studentInvoice?->invoice?->account_number }}
+                @if($receipt->payment?->studentInvoice?->invoice?->hasBankDetails())
+                    <div class="flex flex-col sm:flex-row print:flex-row gap-0.5 sm:gap-2 border-b border-zinc-100 py-1.5 px-1 bg-zinc-50">
+                        <span class="sm:w-36 print:w-36 text-zinc-500 uppercase text-[10px] font-bold tracking-tight shrink-0">Paid To:</span>
+                        <span class="flex-1 text-xs font-semibold break-words">
+                            {{ $receipt->payment->studentInvoice->invoice->resolvedBankName() }} |
+                            {{ $receipt->payment->studentInvoice->invoice->resolvedAccountName() }} |
+                            <span class="font-mono break-all">{{ $receipt->payment->studentInvoice->invoice->resolvedAccountNumber() }}</span>
                         </span>
                     </div>
                 @endif
@@ -134,7 +135,7 @@ new #[Layout('layouts.guest')] #[Title('Print Official Receipt')] class extends 
             <p class="text-xs text-zinc-500 italic mb-4">This is an electronically generated receipt. No physical
                 signature is required.</p>
 
-            <div class="flex justify-between items-end px-4">
+            <div class="flex flex-col sm:flex-row print:flex-row justify-between items-center sm:items-end print:items-end gap-6 sm:gap-4 px-2 sm:px-4">
                 <div class="text-center">
                     <div class="w-32 border-b border-black mb-1 italic text-xs">Digitally Signed</div>
                     <span class="text-[10px] text-zinc-400 uppercase tracking-tighter">Bursar / Accountant</span>
@@ -198,8 +199,8 @@ new #[Layout('layouts.guest')] #[Title('Print Official Receipt')] class extends 
         }
     </style>
 
-    <div class="mt-10 no-print flex justify-center gap-4">
-        <flux:button variant="primary" icon="printer" onclick="window.printWithTitle({{ \Illuminate\Support\Js::from($printFilename) }})">Print Official Receipt</flux:button>
-        <flux:button variant="ghost" onclick="window.history.back()">Go Back</flux:button>
+    <div class="mt-8 sm:mt-10 no-print flex flex-col sm:flex-row justify-center gap-3 max-w-3xl mx-auto">
+        <flux:button variant="primary" icon="printer" class="w-full sm:w-auto justify-center" onclick="window.printWithTitle({{ \Illuminate\Support\Js::from($printFilename) }})">Print Official Receipt</flux:button>
+        <flux:button variant="ghost" class="w-full sm:w-auto justify-center" onclick="window.history.back()">Go Back</flux:button>
     </div>
 </div>

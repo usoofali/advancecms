@@ -3,6 +3,7 @@
 use App\Models\AcademicSession;
 use App\Models\Department;
 use App\Models\Institution;
+use App\Models\InstitutionBankAccount;
 use App\Models\Invoice;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
@@ -40,6 +41,9 @@ new #[Layout('layouts.app')] #[Title('Manage Invoice')] class extends Component
     public int $required_percent_for_placements = 100;
     public int $required_percent_for_projects = 100;
 
+    /** @var int|string|null */
+    public $institution_bank_account_id = null;
+
     public string $account_name = '';
     public string $account_number = '';
     public string $bank_name = '';
@@ -72,9 +76,10 @@ new #[Layout('layouts.app')] #[Title('Manage Invoice')] class extends Component
             $this->required_percent_for_projects = (int) ($invoice->required_percent_for_projects ?? 100);
             $this->category = $invoice->category ?? Invoice::CATEGORY_GENERAL;
             $this->semester_id = $invoice->semester_id;
-            $this->account_name = $invoice->account_name ?? '';
-            $this->account_number = $invoice->account_number ?? '';
-            $this->bank_name = $invoice->bank_name ?? '';
+            $this->institution_bank_account_id = $invoice->institution_bank_account_id;
+            $this->account_name = $invoice->resolvedAccountName() ?? '';
+            $this->account_number = $invoice->resolvedAccountNumber() ?? '';
+            $this->bank_name = $invoice->resolvedBankName() ?? '';
             $this->items = $invoice->items->count() > 0 ? $invoice->items->map(fn ($item) => [
                 'item_name' => $item->item_name,
                 'amount' => $item->amount,
@@ -82,6 +87,10 @@ new #[Layout('layouts.app')] #[Title('Manage Invoice')] class extends Component
         } else {
             $this->academic_session_id = AcademicSession::first()?->id;
             $this->due_date = now()->addMonth()->format('Y-m-d');
+            $user = Auth::user();
+            if (! $user->hasRole('Super Admin') && $user->institution_id) {
+                $this->applyDefaultBankAccount((int) $user->institution_id);
+            }
         }
 
         $user = Auth::user();
@@ -139,6 +148,53 @@ new #[Layout('layouts.app')] #[Title('Manage Invoice')] class extends Component
         $this->department_id = null;
         $this->program_id = null;
         $this->semester_id = null;
+        $this->institution_bank_account_id = null;
+        $this->bank_name = '';
+        $this->account_name = '';
+        $this->account_number = '';
+
+        if ($this->institution_id) {
+            $this->applyDefaultBankAccount((int) $this->institution_id);
+        }
+    }
+
+    public function updatedInstitutionBankAccountId(): void
+    {
+        $effectiveInstitutionId = $this->effectiveInstitutionId();
+
+        if (! $this->institution_bank_account_id || ! $effectiveInstitutionId) {
+            $this->bank_name = '';
+            $this->account_name = '';
+            $this->account_number = '';
+
+            return;
+        }
+
+        $account = InstitutionBankAccount::query()
+            ->where('institution_id', $effectiveInstitutionId)
+            ->find($this->institution_bank_account_id);
+
+        if ($account) {
+            $this->bank_name = $account->bank_name;
+            $this->account_name = $account->account_name;
+            $this->account_number = $account->account_number;
+        }
+    }
+
+    private function applyDefaultBankAccount(int $institutionId): void
+    {
+        $defaultAccount = InstitutionBankAccount::query()
+            ->where('institution_id', $institutionId)
+            ->active()
+            ->where('is_default', true)
+            ->first();
+
+        if ($defaultAccount) {
+            $this->institution_bank_account_id = $defaultAccount->id;
+            $this->bank_name = $defaultAccount->bank_name;
+            $this->account_name = $defaultAccount->account_name;
+            $this->account_number = $defaultAccount->account_number;
+        }
     }
 
     public function updatedAcademicSessionId(): void
@@ -205,8 +261,14 @@ new #[Layout('layouts.app')] #[Title('Manage Invoice')] class extends Component
             'required_percent_for_course_form' => 'nullable|integer|min:0|max:100',
             'required_percent_for_projects' => 'nullable|integer|min:0|max:100',
             'semester_id' => 'required_if:category,'.Invoice::CATEGORY_EXAM.','.Invoice::CATEGORY_RESULT.'|nullable|exists:semesters,id',
+            'institution_bank_account_id' => [
+                'nullable',
+                Rule::exists('institution_bank_accounts', 'id')->where(
+                    fn ($q) => $q->where('institution_id', $effectiveInstitutionId)
+                ),
+            ],
             'account_name' => 'nullable|string|max:255',
-            'account_number' => 'nullable|string|max:20',
+            'account_number' => 'nullable|string|max:30',
             'bank_name' => 'nullable|string|max:255',
             'items' => 'required|array|min:1',
             'items.*.item_name' => 'required|string|max:255',
@@ -243,6 +305,12 @@ new #[Layout('layouts.app')] #[Title('Manage Invoice')] class extends Component
             }
         }
 
+        $selectedBankAccount = $this->institution_bank_account_id
+            ? InstitutionBankAccount::query()
+                ->where('institution_id', $effectiveInstitutionId)
+                ->find($this->institution_bank_account_id)
+            : null;
+
         $data = [
             'institution_id' => $effectiveInstitutionId,
             'title' => $this->title,
@@ -266,9 +334,10 @@ new #[Layout('layouts.app')] #[Title('Manage Invoice')] class extends Component
             'required_percent_for_projects' => (int) ($this->required_percent_for_projects ?? 100),
             'category' => $this->category,
             'semester_id' => $this->semester_id ?: null,
-            'account_name' => $this->account_name,
-            'account_number' => $this->account_number,
-            'bank_name' => $this->bank_name,
+            'institution_bank_account_id' => $selectedBankAccount?->id,
+            'account_name' => $selectedBankAccount ? $selectedBankAccount->account_name : ($this->account_name ?: null),
+            'account_number' => $selectedBankAccount ? $selectedBankAccount->account_number : ($this->account_number ?: null),
+            'bank_name' => $selectedBankAccount ? $selectedBankAccount->bank_name : ($this->bank_name ?: null),
             'status' => $status,
         ];
 
@@ -577,25 +646,97 @@ new #[Layout('layouts.app')] #[Title('Manage Invoice')] class extends Component
                 </div>
             </div>
 
-            <!-- Bank Details -->
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 pt-4 border-t border-zinc-100 dark:border-zinc-800">
-                <flux:field>
-                    <flux:label>Bank Name</flux:label>
-                    <flux:input wire:model="bank_name" placeholder="e.g. Zenith Bank" />
-                    <flux:error name="bank_name" />
-                </flux:field>
+            <!-- Bank Account Selection -->
+            @php
+                $bankAccountInstId = $this->effectiveInstitutionId();
+                $availableBankAccounts = $bankAccountInstId
+                    ? InstitutionBankAccount::query()
+                        ->where('institution_id', $bankAccountInstId)
+                        ->where(function ($q) {
+                            $q->where('is_active', true)
+                                ->when($this->institution_bank_account_id, fn ($sq, $id) => $sq->orWhere('id', $id));
+                        })
+                        ->orderByDesc('is_default')
+                        ->orderBy('bank_name')
+                        ->get()
+                    : collect();
+                $selectedAccountPreview = $this->institution_bank_account_id
+                    ? $availableBankAccounts->firstWhere('id', (int) $this->institution_bank_account_id)
+                    : null;
+            @endphp
+            <div class="space-y-4 pt-4 border-t border-zinc-100 dark:border-zinc-800">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                        <flux:heading size="sm">{{ __('Bank Account for Payment') }}</flux:heading>
+                        <flux:subheading class="text-xs">{{ __('Select a saved institution bank account to display on invoices and receipts.') }}</flux:subheading>
+                    </div>
+                    @can('bank_accounts.manage')
+                        <flux:button size="xs" variant="ghost" icon="building-library" :href="route('cms.invoices.bank-accounts')" wire:navigate class="w-full sm:w-auto justify-center">
+                            {{ __('Manage Bank Accounts') }}
+                        </flux:button>
+                    @endcan
+                </div>
 
                 <flux:field>
-                    <flux:label>Account Name</flux:label>
-                    <flux:input wire:model="account_name" placeholder="e.g. CSHT Student Fees" />
-                    <flux:error name="account_name" />
+                    <flux:label>{{ __('Bank Account') }}</flux:label>
+                    <flux:select
+                        wire:key="bank-account-select-{{ $bankAccountInstId }}"
+                        wire:model.live="institution_bank_account_id"
+                        :placeholder="__('Select Bank Account (Optional)')"
+                        :disabled="! $bankAccountInstId"
+                    >
+                        <flux:select.option value="">{{ __('No Bank Account Selected') }}</flux:select.option>
+                        @foreach ($availableBankAccounts as $account)
+                            <flux:select.option :value="$account->id">
+                                {{ $account->display_label }}
+                            </flux:select.option>
+                        @endforeach
+                    </flux:select>
+                    <flux:error name="institution_bank_account_id" />
                 </flux:field>
 
-                <flux:field>
-                    <flux:label>Account Number</flux:label>
-                    <flux:input wire:model="account_number" placeholder="e.g. 1234567890" />
-                    <flux:error name="account_number" />
-                </flux:field>
+                @if ($selectedAccountPreview)
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900/50 p-3.5 text-sm">
+                        <div class="min-w-0">
+                            <div class="text-[10px] font-bold uppercase tracking-wider text-zinc-500">{{ __('Bank Name') }}</div>
+                            <div class="font-semibold text-zinc-900 dark:text-zinc-100 mt-0.5 break-words">{{ $selectedAccountPreview->bank_name }}</div>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="text-[10px] font-bold uppercase tracking-wider text-zinc-500">{{ __('Account Name') }}</div>
+                            <div class="font-semibold text-zinc-900 dark:text-zinc-100 mt-0.5 break-words">{{ $selectedAccountPreview->account_name }}</div>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="text-[10px] font-bold uppercase tracking-wider text-zinc-500">{{ __('Account Number') }}</div>
+                            <div class="font-mono font-bold text-zinc-900 dark:text-zinc-100 mt-0.5 break-all">{{ $selectedAccountPreview->account_number }}</div>
+                        </div>
+                    </div>
+                @elseif ($bank_name || $account_name || $account_number)
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/50 dark:bg-amber-950/20 p-3.5 text-sm">
+                        <div class="min-w-0">
+                            <div class="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">{{ __('Saved Bank Name') }}</div>
+                            <div class="font-semibold text-zinc-900 dark:text-zinc-100 mt-0.5 break-words">{{ $bank_name ?: '—' }}</div>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">{{ __('Saved Account Name') }}</div>
+                            <div class="font-semibold text-zinc-900 dark:text-zinc-100 mt-0.5 break-words">{{ $account_name ?: '—' }}</div>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">{{ __('Saved Account Number') }}</div>
+                            <div class="font-mono font-bold text-zinc-900 dark:text-zinc-100 mt-0.5 break-all">{{ $account_number ?: '—' }}</div>
+                        </div>
+                    </div>
+                @elseif ($bankAccountInstId && $availableBankAccounts->isEmpty())
+                    <flux:callout variant="secondary" icon="information-circle">
+                        <flux:callout.text>
+                            {{ __('No bank accounts have been added for this institution yet.') }}
+                            @can('bank_accounts.manage')
+                                <a href="{{ route('cms.invoices.bank-accounts') }}" wire:navigate class="underline font-medium">
+                                    {{ __('Add a bank account') }}
+                                </a>
+                            @endcan
+                        </flux:callout.text>
+                    </flux:callout>
+                @endif
             </div>
 
             <!-- Targeting Hierarchy -->

@@ -123,6 +123,8 @@ class RbacSeeder extends Seeder
             'results.import' => 'Bulk upload student exam scores from CSV spreadsheets',
 
             'invoices.manage_students' => 'Manage individual student fee accounts, adjustments, and balances',
+            'bank_accounts.view' => 'View institution bank accounts',
+            'bank_accounts.manage' => 'Create, edit, and delete institution bank accounts',
 
             // Placements Granular Permissions
             'placements.view' => 'Open the industrial placements overview and list',
@@ -250,6 +252,7 @@ class RbacSeeder extends Seeder
                         'registration_status.update', 'admission_status.update',
                         'attendance.take', 'attendance.view_history', 'attendance.manage', 'attendance.view_own', 'attendance.view_all', 'staff_attendance.view_own', 'staff_attendance.manage', 'attendance_payments.process',
                         'invoices.generate', 'invoices.cancel', 'invoices.print_report', 'payments.verify',
+                        'bank_accounts.view', 'bank_accounts.manage',
                         'cbt_data.sync', 'cbt_results.view', 'cbt_results.review', 'cbt_results.approve', 'cbt_results.reject', 'cbt_results.mass_action',
                         'cbt_sync.view', 'cbt_sync.manage_tokens', 'cbt_pin_access.manage',
                         'applications.notify', 'applications.print_letter', 'applications.print_receipt',
@@ -367,6 +370,7 @@ class RbacSeeder extends Seeder
                     [
                         'attendance_payments.process', 'attendance.view_history', 'attendance.manage', 'staff_attendance.view_own', 'staff_attendance.manage',
                         'invoices.generate', 'invoices.cancel', 'invoices.print_report', 'payments.verify', 'applications.view', 'applications.print_receipt',
+                        'bank_accounts.view', 'bank_accounts.manage',
                         'inventory.view', 'inventory.view_all', 'inventory_categories.view', 'inventory_items.view', 'inventory_locations.view', 'inventory.reports',
                         'payroll.view', 'payroll.create_run', 'payroll.mark_paid', 'payroll.manage_loans', 'payroll.reports', 'payroll.view_own_payslip',
                         'dashboard.view', 'id_cards.request',

@@ -209,6 +209,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Finance Management
     Route::prefix('invoices')->name('cms.invoices.')->group(function () {
         Route::livewire('/', 'pages::cms.invoices.invoice-index')->name('index')->middleware('can:invoices.view');
+        Route::livewire('/bank-accounts', 'pages::cms.invoices.bank-accounts')->name('bank-accounts')->middleware('can:bank_accounts.view');
         Route::livewire('/create', 'pages::cms.invoices.invoice-create')->name('create')->middleware('can:invoices.create');
         Route::livewire('/{invoice}/edit', 'pages::cms.invoices.invoice-create')->name('edit')->middleware('can:invoices.edit');
         Route::livewire('/{invoice}/students', 'pages::cms.invoices.student-invoices')->name('students')->middleware('can:invoices.view');

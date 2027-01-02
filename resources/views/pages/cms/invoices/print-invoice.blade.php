@@ -11,7 +11,7 @@ new #[Layout('layouts.guest')] #[Title('Print Official Invoice')] class extends 
 
     public function mount(StudentInvoice $studentInvoice)
     {
-        $this->studentInvoice = $studentInvoice->load(['student', 'applicant', 'invoice.items', 'institution']);
+        $this->studentInvoice = $studentInvoice->load(['student', 'applicant', 'invoice.items', 'invoice.bankAccount', 'institution']);
 
         if (! $this->studentInvoice->invoice) {
             abort(404, 'Parent invoice template no longer exists.');
@@ -175,21 +175,21 @@ new #[Layout('layouts.guest')] #[Title('Print Official Invoice')] class extends 
                 </table>
             </div>
 
-            @if($studentInvoice->invoice->account_name || $studentInvoice->invoice->account_number || $studentInvoice->invoice->bank_name)
+            @if($studentInvoice->invoice->hasBankDetails())
                 <div class="mb-4 p-3.5 bg-zinc-50 border border-zinc-200 rounded-lg">
                     <h3 class="text-[10px] font-bold uppercase tracking-widest text-zinc-500 mb-2">Payment Information (Bank Transfer)</h3>
                     <div class="grid grid-cols-1 sm:grid-cols-3 print:grid-cols-3 gap-3 sm:gap-4">
                         <div>
                             <span class="block text-[9px] text-zinc-400 uppercase font-bold">Bank Name</span>
-                            <span class="text-xs font-semibold break-words">{{ $studentInvoice->invoice->bank_name }}</span>
+                            <span class="text-xs font-semibold break-words">{{ $studentInvoice->invoice->resolvedBankName() }}</span>
                         </div>
                         <div>
                             <span class="block text-[9px] text-zinc-400 uppercase font-bold">Account Name</span>
-                            <span class="text-xs font-semibold break-words">{{ $studentInvoice->invoice->account_name }}</span>
+                            <span class="text-xs font-semibold break-words">{{ $studentInvoice->invoice->resolvedAccountName() }}</span>
                         </div>
                         <div>
                             <span class="block text-[9px] text-zinc-400 uppercase font-bold">Account Number</span>
-                            <span class="text-sm font-mono font-bold break-all">{{ $studentInvoice->invoice->account_number }}</span>
+                            <span class="text-sm font-mono font-bold break-all">{{ $studentInvoice->invoice->resolvedAccountNumber() }}</span>
                         </div>
                     </div>
                 </div>

@@ -68,6 +68,7 @@ class Invoice extends Model
         'account_name',
         'account_number',
         'bank_name',
+        'institution_bank_account_id',
         'created_by',
     ];
 
@@ -94,6 +95,39 @@ class Invoice extends Model
     public function institution(): BelongsTo
     {
         return $this->belongsTo(Institution::class);
+    }
+
+    public function bankAccount(): BelongsTo
+    {
+        return $this->belongsTo(InstitutionBankAccount::class, 'institution_bank_account_id');
+    }
+
+    public function resolvedBankName(): ?string
+    {
+        $value = $this->bankAccount?->bank_name ?: $this->bank_name;
+
+        return is_string($value) && trim($value) !== '' ? trim($value) : null;
+    }
+
+    public function resolvedAccountName(): ?string
+    {
+        $value = $this->bankAccount?->account_name ?: $this->account_name;
+
+        return is_string($value) && trim($value) !== '' ? trim($value) : null;
+    }
+
+    public function resolvedAccountNumber(): ?string
+    {
+        $value = $this->bankAccount?->account_number ?: $this->account_number;
+
+        return is_string($value) && trim($value) !== '' ? trim($value) : null;
+    }
+
+    public function hasBankDetails(): bool
+    {
+        return $this->resolvedBankName() !== null
+            || $this->resolvedAccountName() !== null
+            || $this->resolvedAccountNumber() !== null;
     }
 
     public function academicSession(): BelongsTo

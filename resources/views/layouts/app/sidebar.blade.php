@@ -508,7 +508,7 @@
                 </flux:sidebar.group>
             @endcanany
 
-            @canany(['invoices.view', 'payments.view', 'payments.verify', 'invoices.view_personal'])
+            @canany(['invoices.view', 'bank_accounts.view', 'payments.view', 'payments.verify', 'invoices.view_personal'])
                 <flux:sidebar.group :heading="__('Finance')" class="grid" expandable expanded="false">
                     @can('invoices.view')
                         <flux:sidebar.item icon="banknotes" icon:class="text-emerald-500 dark:text-emerald-400"
@@ -516,6 +516,15 @@
                             :current="request()->routeIs('cms.invoices.index') || request()->routeIs('cms.invoices.create') || request()->routeIs('cms.invoices.edit') || request()->routeIs('cms.invoices.students')"
                             wire:navigate>
                             {{ __('Invoices') }}
+                        </flux:sidebar.item>
+                    @endcan
+
+                    @can('bank_accounts.view')
+                        <flux:sidebar.item icon="building-library" icon:class="text-sky-500 dark:text-sky-400"
+                            :href="route('cms.invoices.bank-accounts')"
+                            :current="request()->routeIs('cms.invoices.bank-accounts')"
+                            wire:navigate>
+                            {{ __('Bank Accounts') }}
                         </flux:sidebar.item>
                     @endcan
 

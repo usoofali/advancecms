@@ -35,7 +35,7 @@ new #[Layout('layouts.app')] #[Title('Invoices')] class extends Component
             ->when(!$user->hasRole('Super Admin'), fn ($q) => $q->where('institution_id', $user->institution_id))
             ->when($this->departmentFilter, fn ($q) => $q->where('department_id', $this->departmentFilter))
             ->when(!$this->departmentFilter && !empty($this->scopedDepartmentIds), fn ($q) => $q->whereIn('department_id', $this->scopedDepartmentIds))
-            ->with(['academicSession', 'semester', 'items', 'institution', 'department', 'program'])
+            ->with(['academicSession', 'semester', 'items', 'institution', 'department', 'program', 'bankAccount'])
             ->withCount(['items', 'studentInvoices'])
             ->withSum('studentInvoices', 'amount_paid')
             ->withSum('studentInvoices', 'balance')
@@ -285,10 +285,10 @@ new #[Layout('layouts.app')] #[Title('Invoices')] class extends Component
                                     <x-invoice.badges :invoice="$invoice" />
                                 </div>
                                 <flux:text size="sm" class="text-zinc-500">{{ $invoice->academicSession?->name }}</flux:text>
-                                @if($invoice->account_number)
+                                @if($invoice->resolvedAccountNumber())
                                     <div class="mt-1 flex items-center gap-2">
                                         <flux:badge size="xs" variant="neutral" icon="credit-card" class="text-[9px]">
-                                            {{ $invoice->bank_name }}: {{ $invoice->account_number }}
+                                            {{ $invoice->resolvedBankName() }}: {{ $invoice->resolvedAccountNumber() }}
                                         </flux:badge>
                                     </div>
                                 @endif
